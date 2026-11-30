@@ -51,13 +51,13 @@ When the command exits, RoboRanch applies the target's cleanup policy and releas
 Install with Homebrew:
 
 ```sh
-brew install KalebKE/tap/roboranch
+brew install TracqiTechnology/tap/roboranch
 ```
 
 Or tap first:
 
 ```sh
-brew tap KalebKE/tap
+brew tap TracqiTechnology/tap
 brew install roboranch
 ```
 
@@ -101,7 +101,7 @@ works from a fresh shell, and two concurrent leases receive two different target
 
 Work from the README at https://github.com/TracqiTechnology/RoboRanch and `roboranch --help`:
 
-1. Install roboranch (Homebrew tap KalebKE/tap, or go install).
+1. Install roboranch (Homebrew tap TracqiTechnology/tap, or go install).
 2. Inventory the host's real targets: `adb devices`, `emulator -list-avds`,
    and on macOS `xcrun simctl list devices available`. Never invent serials
    or UDIDs; the pool describes what exists on the host.
