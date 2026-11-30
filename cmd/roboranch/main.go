@@ -3,7 +3,7 @@ package main
 import (
 	"os"
 
-	"github.com/KalebKE/RoboRanch/internal/roboranch"
+	"github.com/TracqiTechnology/RoboRanch/internal/roboranch"
 )
 
 func main() {
