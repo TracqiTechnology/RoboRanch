@@ -40,30 +40,30 @@ done
 cat <<FORMULA
 class Roboranch < Formula
   desc "Android emulator and device lease broker for local development and CI"
-  homepage "https://github.com/KalebKE/RoboRanch"
+  homepage "https://github.com/TracqiTechnology/RoboRanch"
   version "$version"
   license "MIT"
 
   on_macos do
     on_arm do
-      url "https://github.com/KalebKE/RoboRanch/releases/download/$tag/roboranch_${tag}_darwin_arm64.tar.gz"
+      url "https://github.com/TracqiTechnology/RoboRanch/releases/download/$tag/roboranch_${tag}_darwin_arm64.tar.gz"
       sha256 "$darwin_arm64_sha"
     end
 
     on_intel do
-      url "https://github.com/KalebKE/RoboRanch/releases/download/$tag/roboranch_${tag}_darwin_amd64.tar.gz"
+      url "https://github.com/TracqiTechnology/RoboRanch/releases/download/$tag/roboranch_${tag}_darwin_amd64.tar.gz"
       sha256 "$darwin_amd64_sha"
     end
   end
 
   on_linux do
     on_arm do
-      url "https://github.com/KalebKE/RoboRanch/releases/download/$tag/roboranch_${tag}_linux_arm64.tar.gz"
+      url "https://github.com/TracqiTechnology/RoboRanch/releases/download/$tag/roboranch_${tag}_linux_arm64.tar.gz"
       sha256 "$linux_arm64_sha"
     end
 
     on_intel do
-      url "https://github.com/KalebKE/RoboRanch/releases/download/$tag/roboranch_${tag}_linux_amd64.tar.gz"
+      url "https://github.com/TracqiTechnology/RoboRanch/releases/download/$tag/roboranch_${tag}_linux_amd64.tar.gz"
       sha256 "$linux_amd64_sha"
     end
   end
