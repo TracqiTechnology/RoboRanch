@@ -51,7 +51,7 @@ jobs:
           HOMEBREW_TAP_GITHUB_TOKEN: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
         run: |
           if [ -z "${HOMEBREW_TAP_GITHUB_TOKEN:-}" ]; then
-            echo "::error::HOMEBREW_TAP_GITHUB_TOKEN is not set. Mint a fine-grained PAT with Contents read/write on KalebKE/homebrew-tap and run: gh secret set HOMEBREW_TAP_GITHUB_TOKEN --repo KalebKE/RoboRanch. To ship without the tap on purpose, dispatch with skip_tap=true."
+            echo "::error::HOMEBREW_TAP_GITHUB_TOKEN is not set. Mint a fine-grained PAT with Contents read/write on KalebKE/homebrew-tap and run: gh secret set HOMEBREW_TAP_GITHUB_TOKEN --repo TracqiTechnology/RoboRanch. To ship without the tap on purpose, dispatch with skip_tap=true."
             exit 1
           fi
           # An existence check is not enough: a wrong-account or wrong-scope

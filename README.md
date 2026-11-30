@@ -61,10 +61,10 @@ brew tap KalebKE/tap
 brew install roboranch
 ```
 
-Install a release binary directly from [GitHub Releases](https://github.com/KalebKE/RoboRanch/releases):
+Install a release binary directly from [GitHub Releases](https://github.com/TracqiTechnology/RoboRanch/releases):
 
 ```sh
-curl -L -o roboranch.tar.gz https://github.com/KalebKE/RoboRanch/releases/download/v0.2.0/roboranch_v0.2.0_darwin_arm64.tar.gz
+curl -L -o roboranch.tar.gz https://github.com/TracqiTechnology/RoboRanch/releases/download/v0.2.0/roboranch_v0.2.0_darwin_arm64.tar.gz
 tar -xzf roboranch.tar.gz
 sudo mv roboranch /usr/local/bin/
 ```
@@ -72,13 +72,13 @@ sudo mv roboranch /usr/local/bin/
 Or install from source:
 
 ```sh
-go install github.com/KalebKE/RoboRanch/cmd/roboranch@latest
+go install github.com/TracqiTechnology/RoboRanch/cmd/roboranch@latest
 ```
 
 For local development on RoboRanch itself:
 
 ```sh
-git clone https://github.com/KalebKE/RoboRanch.git
+git clone https://github.com/TracqiTechnology/RoboRanch.git
 cd RoboRanch
 go test ./...
 go build -o bin/roboranch ./cmd/roboranch
@@ -99,7 +99,7 @@ Android emulators (and iOS simulators if this is a Mac with Xcode).
 Done means `roboranch with-lease --type emulator --label <api-label> --wait 20m -- <cmd>`
 works from a fresh shell, and two concurrent leases receive two different targets.
 
-Work from the README at https://github.com/KalebKE/RoboRanch and `roboranch --help`:
+Work from the README at https://github.com/TracqiTechnology/RoboRanch and `roboranch --help`:
 
 1. Install roboranch (Homebrew tap KalebKE/tap, or go install).
 2. Inventory the host's real targets: `adb devices`, `emulator -list-avds`,
