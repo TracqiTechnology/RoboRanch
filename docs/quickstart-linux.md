@@ -29,7 +29,7 @@ systemctl --user enable --now roboranch-pool-1.service
 roboranch init
 ```
 
-Set `systemdUnit` for each emulator in `~/.config/roboranch/pool.json`.
+`init` prints the path it wrote (`~/.config/roboranch/pool.json` by default on Linux). Replace the example devices with your emulators and set `systemdUnit` on each one.
 
 ## 4. Verify
 
