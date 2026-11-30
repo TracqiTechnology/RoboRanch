@@ -39,7 +39,7 @@ launchctl kickstart -k "gui/$(id -u)/com.roboranch.pool-1"
 roboranch init
 ```
 
-Set `launchdLabel` for each emulator in `~/.config/roboranch/pool.json`.
+`init` prints the path it wrote (`~/Library/Application Support/roboranch/pool.json` by default on macOS). Replace the example devices with your emulators and set `launchdLabel` on each one.
 
 ## 4. Verify
 

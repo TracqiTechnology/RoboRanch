@@ -1,67 +1,51 @@
-# RoboRanch
+<h1 align="center">
+  <img src="assets/roboranch-banner.svg" alt="RoboRanch: lease pools of Android and iOS test devices for CI runners and coding agents" width="100%">
+</h1>
 
 <p align="center">
-  <img src="assets/roboranch-gate.svg" alt="RoboRanch gate mark" width="220">
+  <a href="https://github.com/TracqiTechnology/RoboRanch/actions/workflows/ci.yml"><img src="https://github.com/TracqiTechnology/RoboRanch/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/TracqiTechnology/RoboRanch/releases"><img src="https://img.shields.io/github/v/release/TracqiTechnology/RoboRanch?color=45E38F" alt="Latest release"></a>
+  <img src="https://img.shields.io/badge/hosts-macOS%20%7C%20Linux-7A2B78" alt="Runs on macOS and Linux">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-FFA94D" alt="MIT license"></a>
 </p>
 
-RoboRanch is a lightweight Android and iOS target lease broker for local developers, agentic coding sessions, and CI runners.
-
-It is smaller than Appium Grid, Selenium Grid, or a device cloud. Those tools route test protocols. RoboRanch manages the host-level pool underneath. It tracks which target is free, how long a job may hold it, whether it is healthy, and how to clean it before the next job.
-
-## Supported Targets
-
-| Platform | Config `type` | Host tooling | Health and release behavior |
-| --- | --- | --- | --- |
-| Android emulator | `emulator` | `adb`, Android Emulator | Repairs unhealthy AVDs and removes third-party apps on release by default |
-| Android device | `device` | `adb` | Health-checks attached hardware; cleanup is opt-in |
-| iOS simulator | `simulator` | macOS, Xcode, `simctl` | Boots shutdown simulators; release can reset, shut down, or preserve them |
-| Physical iPhone | `device` | macOS, Xcode, `devicectl` | Requires a paired, connected, unlocked Developer Mode device; never mutates it |
-
-iOS support is macOS-only. Existing configurations remain Android-compatible because a missing `platform` field means `android`, and checkout defaults to `--platform android`.
-
-## What It Does
-
-RoboRanch gives multiple local terminals, coding agents, build scripts, and CI jobs a shared way to lease Android and iOS targets:
+RoboRanch turns the Android emulators, iOS simulators, and phones on your own machines into a shared pool. CI jobs, coding agents, and terminals all lease from it at the same time, and no two of them ever get the same device. When a job finishes, its device is cleaned and goes back in the pool.
 
 ```sh
 roboranch with-lease --type emulator --label api36 --wait 20m -- ./gradlew connectedDebugAndroidTest
 ```
 
-For an iOS simulator:
+## The problem
 
-```sh
-roboranch with-lease --platform ios --type simulator --label ios26 --wait 20m -- \
-  sh -c 'xcodebuild test -scheme MyApp -destination "$ROBORANCH_XCODE_DESTINATION"'
-```
+Coding agents open pull requests faster than people do, and every one of those PRs needs instrumented and UI tests to catch what the agent broke before it merges. That adds up to a lot of device time.
 
-While the command runs, RoboRanch always exports:
+Hosted runners are the expensive place to spend it. iOS tests need macOS, and a hosted macOS minute costs about 10× a Linux minute. Android jobs cold-boot a fresh emulator on every run. The cheaper option is hardware you already own (a Mac mini, a Linux box, a drawer of test phones) running self-hosted runners.
 
-- `ROBORANCH_DEVICE_ID`
-- `ROBORANCH_LEASE_ID`
-- `ROBORANCH_PLATFORM`
-- `ROBORANCH_DEVICE_TYPE`
-- `ROBORANCH_TARGET_ID`
+That works until two jobs land on the same host at once. Both see `emulator-5554`. One installs its APK over the other's, one erases a simulator in the middle of another job's test, one reboots a phone someone else is using. The failures look like flaky tests, but your code isn't what broke.
 
-Android leases also export `ANDROID_SERIAL`. iOS leases export `ROBORANCH_IOS_UDID` and `ROBORANCH_XCODE_DESTINATION`.
+RoboRanch makes a shared host safe:
 
-When the command exits, RoboRanch applies the target's cleanup policy and releases the lease. iOS simulators are erased and returned warm; physical iPhones are never mutated.
+- **Exclusive leases.** A job asks for a target by platform, type, and label, and gets one that nobody else holds. When every match is busy, `--wait` queues the job instead of failing it.
+- **Clean handoff.** When the command exits or is killed, RoboRanch runs the target's cleanup policy and releases it. Emulators lose third-party apps, simulators are erased or shut down, and physical devices stay untouched unless you opt in.
+- **Health checks.** Checkout health-checks each candidate. An unhealthy target is restarted first if RoboRanch can restart it (simulators, and emulators run under launchd or systemd); otherwise it's skipped.
+- **No server.** One JSON file describes the pool, and file locks in a shared state directory handle coordination. Every process on the host that runs `roboranch` uses the same pool.
 
-## Install
+## Quick start
 
-Install with Homebrew:
+> **Using Claude Code or Codex?** Skip to [Agent setup](#agent-setup) and paste one prompt into a session on the host.
+
+You need macOS or Linux, Android platform tools (`adb`) for Android targets, and Xcode for iOS targets (macOS only).
+
+### 1. Install
 
 ```sh
 brew install TracqiTechnology/tap/roboranch
 ```
 
-Or tap first:
+<details>
+<summary>Other ways to install</summary>
 
-```sh
-brew tap TracqiTechnology/tap
-brew install roboranch
-```
-
-Install a release binary directly from [GitHub Releases](https://github.com/TracqiTechnology/RoboRanch/releases):
+Download a release binary from [GitHub Releases](https://github.com/TracqiTechnology/RoboRanch/releases):
 
 ```sh
 curl -L -o roboranch.tar.gz https://github.com/TracqiTechnology/RoboRanch/releases/download/v0.2.0/roboranch_v0.2.0_darwin_arm64.tar.gz
@@ -69,32 +53,110 @@ tar -xzf roboranch.tar.gz
 sudo mv roboranch /usr/local/bin/
 ```
 
-Or install from source:
+Builds exist for `darwin_arm64`, `darwin_amd64`, `linux_arm64`, and `linux_amd64`.
+
+Install from source:
 
 ```sh
 go install github.com/TracqiTechnology/RoboRanch/cmd/roboranch@latest
 ```
 
-For local development on RoboRanch itself:
+</details>
+
+### 2. Describe your pool
+
+Find out what the host already has:
 
 ```sh
-git clone https://github.com/TracqiTechnology/RoboRanch.git
-cd RoboRanch
-go test ./...
-go build -o bin/roboranch ./cmd/roboranch
+adb devices                          # running Android emulators and USB devices
+xcrun simctl list devices available  # iOS simulators (macOS)
+xcrun devicectl list devices         # paired iPhones (macOS)
 ```
 
-If you built locally, either add `./bin` to `PATH` or run `./bin/roboranch`.
+Write a starter config. `init` prints the path it wrote: `~/Library/Application Support/roboranch/pool.json` on macOS, or `~/.config/roboranch/pool.json` on Linux.
 
-## Agent Setup
+```sh
+roboranch init
+```
 
-This setup is meant to be done by a coding agent. Paste this prompt into
-Claude Code or Codex running on the host you want to serve targets from and
-review what it reports back:
+Replace its contents with your real targets, one entry per target, filling in the serials and UDIDs from the commands above. Leave out the types you don't have:
+
+```json
+{
+  "version": 1,
+  "stateDir": "~/.local/share/roboranch",
+  "devices": [
+    {"id": "emu-1", "type": "emulator", "serial": "emulator-5554", "labels": ["api36"]},
+    {"id": "emu-2", "type": "emulator", "serial": "emulator-5556", "labels": ["api36"]},
+    {"id": "pixel-1", "type": "device", "serial": "<adb serial>", "labels": ["physical"]},
+    {"id": "sim-1", "platform": "ios", "type": "simulator",
+     "serial": "<UDID>", "labels": ["ios26"]},
+    {"id": "iphone-1", "platform": "ios", "type": "device",
+     "serial": "<UDID>", "labels": ["physical"]}
+  ]
+}
+```
+
+Labels are free-form, and jobs select on them. Name them after whatever your tests care about, such as an API level, OS version, or form factor.
+
+### 3. Check it
+
+```sh
+roboranch doctor   # config path, state dir, adb and Xcode tooling
+roboranch list     # every target, its health, and whether it's leased
+```
+
+### 4. Run tests on a lease
+
+```sh
+# Android: Gradle and adb pick up ANDROID_SERIAL automatically
+roboranch with-lease --type emulator --label api36 --wait 20m -- ./gradlew connectedDebugAndroidTest
+
+# iOS simulator: the sh -c wrapper lets xcodebuild see the leased destination
+roboranch with-lease --platform ios --type simulator --label ios26 --wait 20m -- \
+  sh -c 'xcodebuild test -scheme MyApp -destination "$ROBORANCH_XCODE_DESTINATION"'
+```
+
+Run the Android command in two terminals at once and each run gets its own emulator.
+
+### 5. Point CI at it
+
+Install a [GitHub Actions self-hosted runner](https://docs.github.com/en/actions/hosting-your-own-runners) on the same host and give it a label such as `android` or `ios`. Then route device jobs to it:
+
+```yaml
+jobs:
+  android-tests:
+    runs-on: [self-hosted, android]
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          roboranch with-lease --type emulator --label api36 --wait 20m -- \
+            ./gradlew connectedDebugAndroidTest
+
+  ios-tests:
+    runs-on: [self-hosted, ios]
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          roboranch with-lease --platform ios --type simulator --label ios26 --wait 20m -- \
+            sh -c 'xcodebuild test -scheme MyApp -destination "$ROBORANCH_XCODE_DESTINATION"'
+```
+
+Two details matter here:
+
+- **Concurrency comes from runner count.** A runner takes one job at a time, so register several runner instances on the host, each from its own directory. Size them to the pool: four emulators, four runners. If more jobs arrive than there are targets, `--wait` holds them in line.
+- **Every process has to see the same pool.** A runner service under your user account finds the default config. If it runs as a different user, set `ROBORANCH_CONFIG` in the runner's `.env` file and point `stateDir` at a directory both users can write.
+
+The rest of this README covers growing the pool, keeping emulators warm, and reference material.
+
+## Agent setup
+
+RoboRanch setup is mostly inventory and config, which suits a coding agent well. Paste this prompt into Claude Code or Codex running on the host that will serve targets, then review what it reports back:
 
 ```text
-Set up RoboRanch on this machine so builds and coding agents can lease
-Android emulators (and iOS simulators if this is a Mac with Xcode).
+Set up RoboRanch on this machine so CI jobs and coding agents can lease
+Android emulators and devices (and iOS simulators and iPhones if this is a
+Mac with Xcode) without colliding.
 
 Done means `roboranch with-lease --type emulator --label <api-label> --wait 20m -- <cmd>`
 works from a fresh shell, and two concurrent leases receive two different targets.
@@ -103,261 +165,95 @@ Work from the README at https://github.com/TracqiTechnology/RoboRanch and `robor
 
 1. Install roboranch (Homebrew tap TracqiTechnology/tap, or go install).
 2. Inventory the host's real targets: `adb devices`, `emulator -list-avds`,
-   and on macOS `xcrun simctl list devices available`. Never invent serials
-   or UDIDs; the pool describes what exists on the host.
-3. Write ~/.config/roboranch/pool.json for those targets, with labels that
-   match API level or OS version (api36, ios26). Physical devices keep
-   cleanup disabled.
+   and on macOS `xcrun simctl list devices available` and
+   `xcrun devicectl list devices`. Never invent serials or UDIDs; the pool
+   describes what exists on the host.
+3. Run `roboranch init` and replace the file it wrote (it prints the path)
+   with a pool for those targets. Use labels that match API level or OS
+   version (api36, ios26). Physical devices keep cleanup disabled.
 4. If this host should keep emulators warm between jobs, install the launchd
    (macOS) or systemd (Linux) unit from the README's warm-pool section.
-5. Verify with observable state: `roboranch list` shows the pool, two
-   concurrent with-lease runs export different ROBORANCH_DEVICE_ID values,
-   and the target is healthy again after release.
+5. If GitHub Actions self-hosted runners run here, confirm the runner
+   service resolves the same config: same user, or ROBORANCH_CONFIG in the
+   runner's .env file.
+6. Verify with observable state: `roboranch doctor` passes, `roboranch list`
+   shows the pool, two concurrent with-lease runs export different
+   ROBORANCH_DEVICE_ID values, and the target is healthy again after release.
 
 Constraints: do not modify AVDs or simulators beyond what roboranch's own
 cleanup policy does. Never mutate a physical device. Ask before installing
-system daemons. Finish with a short summary of what was installed, the pool
-you wrote, and the verification output.
+system daemons or runner services. Finish with a short summary of what was
+installed, the pool you wrote, and the verification output.
 ```
 
-On a host with unusual tooling paths, hand the agent the failing command
-output and let it adjust the pool config rather than editing by hand.
+If the host uses unusual tooling paths, give the agent the failing command output and let it adjust the pool config instead of editing by hand.
 
-## Prerequisites
+## What a lease gives your command
 
-Every host needs a shared RoboRanch config and state directory. Platform tooling depends on the targets it serves:
+While the command runs, `with-lease` exports:
 
-- Android: SDK platform tools (`adb`) and a bootable AVD or attached Android device.
-- iOS: macOS with Xcode and `xcrun simctl`.
-- Physical iPhone: `xcrun devicectl`, a paired and unlocked phone, Developer Mode enabled, and developer services connected.
+| Variable | Set for | Value |
+| --- | --- | --- |
+| `ROBORANCH_DEVICE_ID` | all | Pool id of the leased target, such as `emu-1` |
+| `ROBORANCH_LEASE_ID` | all | Lease token |
+| `ROBORANCH_PLATFORM` | all | `android` or `ios` |
+| `ROBORANCH_DEVICE_TYPE` | all | `emulator`, `simulator`, or `device` |
+| `ROBORANCH_TARGET_ID` | all | ADB serial or iOS UDID |
+| `ANDROID_SERIAL` | Android | ADB serial, which Gradle and `adb` respect |
+| `ROBORANCH_IOS_UDID` | iOS | Simulator or iPhone UDID |
+| `ROBORANCH_XCODE_DESTINATION` | iOS | A complete `xcodebuild -destination` value |
 
-RoboRanch discovers the Android SDK from:
+When the command exits, RoboRanch applies cleanup and releases the lease, and `with-lease` returns your command's exit code. If `with-lease` itself is interrupted, it stops the command, still releases the lease, and exits with `128 + signal`.
 
-1. `ANDROID_HOME`
-2. `ANDROID_SDK_ROOT`
-3. common platform defaults, such as `~/Library/Android/sdk` on macOS and `~/Android/Sdk` on Linux
+## Supported targets
 
-You can also set `androidSdk` directly in the config.
+| Platform | Config `type` | Host tooling | Health and release behavior |
+| --- | --- | --- | --- |
+| Android emulator | `emulator` | `adb`, Android Emulator | Restarts unhealthy AVDs and removes third-party apps on release by default |
+| Android device | `device` | `adb` | Health-checks attached hardware; cleanup is opt-in |
+| iOS simulator | `simulator` | macOS, Xcode, `simctl` | Boots shutdown simulators; release can reset, shut down, or preserve them |
+| Physical iPhone | `device` | macOS, Xcode, `devicectl` | Requires a paired, connected, unlocked Developer Mode device; never mutates it |
 
-## Configuration
+iOS support is macOS-only. A device with no `platform` field is Android, and checkout defaults to `--platform android`, so existing Android-only configs and scripts keep working.
 
-Create the default config:
+RoboRanch finds the Android SDK from `androidSdk` in the config, then `ANDROID_HOME`, then `ANDROID_SDK_ROOT`, then common defaults (`~/Library/Android/sdk` on macOS, `~/Android/Sdk` on Linux).
 
-```sh
-roboranch init
-```
+## Configuration reference
 
-By default this writes:
+The config path is resolved in this order: `--config PATH`, then `ROBORANCH_CONFIG`, then the platform default (`~/Library/Application Support/roboranch/pool.json` on macOS, `~/.config/roboranch/pool.json` on Linux). A complete example is in [examples/pool.example.json](examples/pool.example.json).
 
-```text
-~/.config/roboranch/pool.json
-```
+Top-level fields:
 
-Override the config path with either:
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `stateDir` | user cache dir | Shared lock, lease, and log directory for this host. Every process that shares the pool must use the same one. `ROBORANCH_STATE_DIR` sets the default. |
+| `androidSdk` | discovered | Android SDK path. Leave empty to discover it. |
+| `defaultTTL` | `30m` | Lease lifetime. Expired leases are reaped by `gc` and before checkout. |
+| `repairTimeout` | `2m` | How long repair and cleanup wait for a virtual target to boot. |
+| `limits.iosSimulators.maxBooted` | unlimited | Host-wide cap on booted iOS simulators, including ones started outside RoboRanch. Checkout waits rather than shutting down someone else's session. |
 
-```sh
-roboranch --config ./pool.json list
-```
+Per-device fields:
 
-or:
+| Field | Meaning |
+| --- | --- |
+| `id` | Stable pool id used in leases and `--id` flags. |
+| `platform` | `android` or `ios`. Omitted means `android`. |
+| `type` | `emulator` or `device` for Android; `simulator` or `device` for iOS. |
+| `serial` | ADB serial for Android, UDID for iOS. |
+| `labels` | Selectors jobs use with `--label`, such as `api36`, `pixel`, or `physical`. |
+| `cleanup.mode` | `reset`, `shutdown`, or `none`. See [Cleanup policy](#cleanup-policy). The older `cleanup.enabled` boolean still works and maps to `reset` or `none`. |
+| `cleanup.recycleAfter` | iOS simulators: leases served between reboots (default `50`, `0` disables). |
+| `cleanup.warmBundleId` | iOS simulators: app to launch and quit after a recycle so the next job skips first-launch cost. |
+| `launchdLabel` | macOS: launchd service that runs this emulator, used for repair. |
+| `systemdUnit` | Linux: systemd user service that runs this emulator, used for repair. |
+| `bootTimeout` | Per-device boot deadline; overrides `repairTimeout`. |
+| `notes` | Free text for humans. |
 
-```sh
-export ROBORANCH_CONFIG="$PWD/pool.json"
-```
+Validation rules worth knowing: setting a boot limit requires `cleanup.mode: "shutdown"` on every iOS simulator, `shutdown` applies only to iOS simulators, and physical iPhones support only `none`.
 
-A complete sanitized example is in [examples/pool.example.json](examples/pool.example.json).
+## Keeping emulators warm
 
-### Minimal Config
-
-```json
-{
-  "version": 1,
-  "stateDir": "~/.local/share/roboranch",
-  "androidSdk": "",
-  "defaultTTL": "30m",
-  "repairTimeout": "2m",
-  "limits": {
-    "iosSimulators": {"maxBooted": 1}
-  },
-  "devices": [
-    {
-      "id": "api36-1",
-      "type": "emulator",
-      "serial": "emulator-5554",
-      "labels": ["emulator", "api36", "x86_64"]
-    },
-    {
-      "id": "usb-1",
-      "type": "device",
-      "serial": "REPLACE_WITH_ADB_SERIAL",
-      "labels": ["device", "physical"],
-      "cleanup": {"enabled": false}
-    },
-    {
-      "id": "ios-sim-1",
-      "platform": "ios",
-      "type": "simulator",
-      "serial": "REPLACE_WITH_SIMULATOR_UDID",
-      "labels": ["simulator", "ios26", "iphone"],
-      "cleanup": {"mode": "shutdown"}
-    }
-  ]
-}
-```
-
-The important fields are:
-
-- `stateDir`: shared lock, lease, and log directory for this host.
-- `androidSdk`: optional SDK path. Leave empty to use environment/default discovery.
-- `defaultTTL`: default lease lifetime. Expired leases are reaped by `gc` and before checkout.
-- `repairTimeout`: how long virtual-target repair and cleanup wait for boot.
-- `limits.iosSimulators.maxBooted`: optional host-wide iOS simulator limit. Every booted iOS simulator counts, including targets started outside RoboRanch. A checkout waits rather than terminating an existing session.
-- `devices[].id`: stable RoboRanch id used for leases.
-- `devices[].platform`: `android` or `ios`; omitted means `android` for compatibility.
-- `devices[].type`: `emulator`, `simulator`, or `device`, as appropriate for the platform.
-- `devices[].serial`: ADB serial for Android or UDID for iOS.
-- `devices[].labels`: selectors used by jobs, such as `api36`, `x86_64`, `pixel`, or `physical`.
-- `devices[].cleanup.mode`: `reset`, `shutdown`, or `none`. The legacy `cleanup.enabled` boolean remains supported as `reset`/`none`. A boot limit requires `shutdown` for every configured iOS simulator, and physical iPhones only support `none`.
-- `devices[].launchdLabel`: macOS service name used by `repair`.
-- `devices[].systemdUnit`: Linux user service name used by `repair`.
-
-### Lease ownership and failure evidence
-
-Standalone `checkout` returns a lease and exits. Its default `holderPid` is `0`
-(untracked): the lease remains owned until exact-token release or TTL expiry.
-`with-lease` tracks its own long-lived process. An explicit `--holder-pid` must
-identify the actual supervisor on the pool host; do not use a client-machine PID
-or PID 1 as a substitute for ownership. Untracked status omits `holderAlive`.
-
-TTL remains a hard limit, including for `with-lease`; there is no automatic
-renewal. Set it above the complete execution and cleanup budget. Cancellation
-should stop the invocation's processes, then release its exact device ID and
-token. A missing lease is a failure to verify ownership, not successful release.
-
-Acquisition, preparation, repair, release, and GC serialize per device. GC
-rechecks staleness after acquiring that lock so an old scan cannot clean a new
-owner's device. Keep the hidden `.lifecycle` files in the state directory: their
-kernel locks release when the process exits, and the stable files prevent lock
-replacement races. Upgrade every client binary that writes the same state
-directory; older binaries do not participate in these locks.
-
-`stateDir/logs/leases.jsonl` records acquisition, cleanup start/failure, and
-release with UTC timestamps, actor host/PID, target, expiry, and a SHA-256 lease
-fingerprint. The fingerprint correlates events without exposing a usable release
-token. Preserve this file with test reports when investigating shared-device
-failures; automatic GC is recorded even without `--verbose`.
-
-Android cleanup is bounded by `repairTimeout`. An uninstall failure retains the
-lease for an exact-token retry instead of handing a dirty device to another job.
-Cleanup preserves logcat; capture it continuously during tests because its ring
-buffer can still wrap. Unreadable lease metadata is retained for investigation.
-
-Check the config and host:
-
-```sh
-roboranch doctor
-roboranch list
-roboranch list --json
-```
-
-## Android Local Development Setup
-
-Use this mode when a developer machine has one or more already-running emulators or USB devices.
-
-1. Start an emulator with Android Studio, `emulator`, or your usual Android tooling.
-
-2. Find its serial:
-
-```sh
-adb devices
-```
-
-3. Put that serial in `~/.config/roboranch/pool.json`.
-
-4. Verify RoboRanch can see it:
-
-```sh
-roboranch list
-```
-
-5. Run local tests through a lease:
-
-```sh
-roboranch with-lease --type emulator --wait 5m -- ./gradlew connectedDebugAndroidTest
-```
-
-For multiple concurrent coding agents or terminals, make sure they all use the same `ROBORANCH_CONFIG` and `stateDir`. They can then share the pool without colliding:
-
-```sh
-export ROBORANCH_CONFIG="$HOME/.config/roboranch/pool.json"
-roboranch with-lease --label api36 --wait 20m -- ./gradlew connectedDebugAndroidTest
-```
-
-Manual checkout and release are also supported:
-
-```sh
-lease_info=$(roboranch checkout --type emulator --label api36 --wait 10m)
-lease=$(printf '%s' "$lease_info" | awk '{print $1}')
-serial=$(printf '%s' "$lease_info" | awk '{print $2}')
-id=$(printf '%s' "$lease_info" | awk '{print $3}')
-
-ANDROID_SERIAL="$serial" ./gradlew connectedDebugAndroidTest
-roboranch release --id "$id" --lease "$lease"
-```
-
-Prefer `with-lease` for normal use because it releases automatically.
-
-## iOS Setup
-
-iOS targets require macOS and Xcode. RoboRanch manages fixed, pre-created simulator UDIDs; it does not dynamically create or clone simulators.
-
-List available simulator UDIDs:
-
-```sh
-xcrun simctl list devices available
-```
-
-Add one to the pool and verify it:
-
-```json
-{
-  "id": "ios-sim-1",
-  "platform": "ios",
-  "type": "simulator",
-  "serial": "REPLACE_WITH_SIMULATOR_UDID",
-  "labels": ["simulator", "ios26", "iphone", "pool-1"]
-}
-```
-
-```sh
-roboranch doctor
-roboranch list
-roboranch with-lease --platform ios --type simulator --label ios26 --wait 5m -- \
-  sh -c 'xcrun simctl bootstatus "$ROBORANCH_IOS_UDID"'
-```
-
-Physical iPhones use `type: "device"`. They are leasable only while paired, connected to developer services, unlocked, and in Developer Mode. RoboRanch never pairs, unlocks, repairs, erases, or uninstalls apps from them.
-
-```sh
-roboranch with-lease --platform ios --type device --wait 10m -- \
-  sh -c 'xcodebuild test -scheme MyApp -destination "$ROBORANCH_XCODE_DESTINATION"'
-```
-
-See [docs/quickstart-ios.md](docs/quickstart-ios.md) for complete simulator-pool, physical-device, and `xcodebuild` examples.
-
-## Warm Local Android Emulator Pool
-
-For faster repeated tests, keep emulators running from a clean snapshot and let RoboRanch lease them.
-
-The recommended pool shape is:
-
-- one AVD per slot
-- one fixed port per AVD
-- one clean snapshot named `ci-clean`
-- one launchd or systemd service per AVD
-- one matching device entry in `pool.json`
-
-Example serial mapping:
+Booting an emulator per job is slow. For a pool that's always ready, run each emulator as a service from a clean snapshot and let RoboRanch lease it. The recommended shape is one AVD per slot, a fixed port per AVD, a clean snapshot named `ci-clean`, and one service per AVD with a matching entry in the pool:
 
 ```text
 pool-1 -> emulator-5554
@@ -366,20 +262,12 @@ pool-3 -> emulator-5558
 pool-4 -> emulator-5560
 ```
 
-### macOS launchd
+The service templates start the emulator headless from `ci-clean` with `-read-only`, so nothing a job does persists past a restart. With a service configured, checkout can restart a wedged emulator instead of skipping it.
 
-Use [templates/launchd/com.roboranch.pool-N.plist.tmpl](templates/launchd/com.roboranch.pool-N.plist.tmpl).
+<details>
+<summary><b>macOS: launchd</b></summary>
 
-Replace these placeholders:
-
-- `{{N}}`
-- `{{ANDROID_SDK}}`
-- `{{PORT}}`
-- `{{AVD_NAME}}`
-- `{{STATE_DIR}}`
-- `{{HOME}}`
-
-Install and start:
+Copy [templates/launchd/com.roboranch.pool-N.plist.tmpl](templates/launchd/com.roboranch.pool-N.plist.tmpl) and replace `{{N}}`, `{{ANDROID_SDK}}`, `{{PORT}}`, `{{AVD_NAME}}`, `{{STATE_DIR}}`, and `{{HOME}}`. Install and start it:
 
 ```sh
 mkdir -p "$HOME/Library/LaunchAgents"
@@ -388,7 +276,7 @@ launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/com.roboranch.poo
 launchctl kickstart -k "gui/$(id -u)/com.roboranch.pool-1"
 ```
 
-Configure the matching device with `launchdLabel`:
+Point the pool entry at the service:
 
 ```json
 {
@@ -396,23 +284,16 @@ Configure the matching device with `launchdLabel`:
   "type": "emulator",
   "serial": "emulator-5554",
   "launchdLabel": "com.roboranch.pool-1",
-  "labels": ["emulator", "api36", "x86_64"]
+  "labels": ["api36"]
 }
 ```
 
-### Linux systemd
+</details>
 
-Use [templates/systemd/roboranch-pool-N.service.tmpl](templates/systemd/roboranch-pool-N.service.tmpl).
+<details>
+<summary><b>Linux: systemd</b></summary>
 
-Replace these placeholders:
-
-- `{{N}}`
-- `{{ANDROID_SDK}}`
-- `{{PORT}}`
-- `{{AVD_NAME}}`
-- `{{STATE_DIR}}`
-
-Install and start:
+Copy [templates/systemd/roboranch-pool-N.service.tmpl](templates/systemd/roboranch-pool-N.service.tmpl) and replace `{{N}}`, `{{ANDROID_SDK}}`, `{{PORT}}`, `{{AVD_NAME}}`, and `{{STATE_DIR}}`. Install and start it:
 
 ```sh
 mkdir -p "$HOME/.config/systemd/user"
@@ -421,7 +302,7 @@ systemctl --user daemon-reload
 systemctl --user enable --now roboranch-pool-1.service
 ```
 
-Configure the matching device with `systemdUnit`:
+Point the pool entry at the service:
 
 ```json
 {
@@ -429,11 +310,31 @@ Configure the matching device with `systemdUnit`:
   "type": "emulator",
   "serial": "emulator-5554",
   "systemdUnit": "roboranch-pool-1.service",
-  "labels": ["emulator", "api36", "x86_64"]
+  "labels": ["api36"]
 }
 ```
 
-## Deployment Topologies
+</details>
+
+Step-by-step guides: [macOS Android](docs/quickstart-macos.md), [Linux Android](docs/quickstart-linux.md), and [iOS simulators and iPhones](docs/quickstart-ios.md).
+
+## Cleanup policy
+
+**Android emulators** are cleaned on release by default: RoboRanch force-stops and uninstalls third-party packages, runs `sync`, resets animation scales to `0.0`, and resyncs the guest clock to the host. Logcat is preserved. Cleanup is bounded by `repairTimeout`, and a failed uninstall keeps the lease for a retry instead of handing a dirty emulator to the next job. RoboRanch never calls `pm trim-caches`, which broke follow-on instrumentation installs in the original pool.
+
+**Android devices** are not cleaned unless you set `"cleanup": {"enabled": true}` on that device.
+
+**iOS simulators** follow `cleanup.mode`:
+
+- `reset` (default) shuts down, erases, boots, and waits for boot completion.
+- `shutdown` powers the simulator off and keeps its contents. It's required with `limits.iosSimulators.maxBooted`.
+- `none` leaves the simulator booted with its apps installed, for prepare-once pools.
+
+CoreSimulator wears out after a few hundred launch cycles on one boot, so simulators reboot without erasing every `recycleAfter` leases (default 50). Run `roboranch recycle --all` between long test batteries to do it by hand; leased simulators are skipped. Failed cleanup keeps the lease for `release` or `gc` to retry.
+
+**Physical iPhones** are never cleaned. Config validation rejects cleanup on an iOS `device`.
+
+## Deployment topologies
 
 <p align="center">
   <img src="assets/roboranch-topologies.svg" alt="Three RoboRanch deployment topologies: runner and ranch on one build machine, a dedicated ranch machine serving device jobs and dev sessions, and everything on a single powerful machine" width="680">
@@ -441,133 +342,22 @@ Configure the matching device with `systemdUnit`:
 
 The same binary supports three shapes:
 
-- **The runner is the ranch.** A build machine runs the GitHub runner agent, `roboranch`, and the warm pool together. Jobs land via `runs-on` labels and lease locally. This is the simplest setup and the one most of this README assumes.
+- **The runner is the ranch.** A build machine runs the GitHub runner agent, `roboranch`, and the warm pool together. Jobs land via `runs-on` labels and lease locally. This is the simplest setup, and the quick start uses it.
 - **A dedicated ranch machine.** One machine holds the pool and also runs a runner agent. Device jobs route to it with `runs-on: [self-hosted, android]` while other build machines take non-device jobs, and dev machines reach the same pool over ssh. RoboRanch has no network server; co-locating a runner agent on the ranch is what makes remote jobs work.
-- **Everything on one powerful machine.** Dev terminals, coding agents, the runner agent, and the pool share one host. Concurrent leases stay safe because every process shares the same `ROBORANCH_CONFIG` and `stateDir`.
+- **Everything on one powerful machine.** Dev terminals, coding agents, the runner agent, and the pool share one host. Concurrent leases stay safe because every process shares the same config and `stateDir`.
 
-## Remote Runner Setup
+RoboRanch can also wrap a single emulator on an ephemeral GitHub-hosted runner for consistent lease and cleanup behavior, though there's no warm pool to reuse. See [docs/github-actions.md](docs/github-actions.md).
 
-RoboRanch is most useful on self-hosted runners because virtual-device pools can stay warm across jobs. It can also wrap a single target on an ephemeral hosted runner, but hosted runners do not get the same warm-pool benefit.
+## Leases and ownership
 
-### Self-hosted Android Runner
+- `with-lease` holds the lease for the life of its command and releases it on exit or signal. Prefer it over manual `checkout` and `release`.
+- TTL is a hard limit with no automatic renewal. Set `--ttl` above the whole run plus cleanup.
+- `release --id ID --lease LEASE` releases your own lease. `release --id ID` alone frees a target whose holder died, and refuses while the holder is still running. `--force` takes a live lease and is almost never what you want, because a full pool means `--wait`.
+- Every acquisition, cleanup, and release is recorded in `stateDir/logs/leases.jsonl`. Keep it with test reports when you investigate a shared-device failure.
 
-On the runner host:
+Ownership rules, locking, lease-only status for monitors, and manual checkout scripts are in [docs/leases.md](docs/leases.md).
 
-1. Install Android SDK, platform tools, emulator, and system images.
-2. Create AVDs and save clean snapshots.
-3. Install launchd agents on macOS or systemd user services on Linux.
-4. Install `roboranch`.
-5. Create a shared config, for example `/opt/roboranch/pool.json` or `$HOME/.config/roboranch/pool.json`.
-6. Use a persistent `stateDir`, for example `/opt/roboranch/state` or `$HOME/.local/share/roboranch`.
-7. Export `ROBORANCH_CONFIG` in the runner service environment.
-
-Example workflow:
-
-```yaml
-name: Android Instrumented Tests
-
-on:
-  pull_request:
-
-jobs:
-  connected-tests:
-    runs-on: [self-hosted, macOS, android]
-    steps:
-      - uses: actions/checkout@v4
-      - name: Check RoboRanch
-        run: roboranch list
-      - name: Run connected tests
-        run: roboranch with-lease --type emulator --label api36 --wait 20m -- ./gradlew connectedDebugAndroidTest
-```
-
-For Linux self-hosted runners, use runner labels that match your fleet:
-
-```yaml
-runs-on: [self-hosted, Linux, android]
-```
-
-The important part is that all concurrent jobs on the same runner host share the same `ROBORANCH_CONFIG` and `stateDir`.
-
-### Self-hosted iOS Runner
-
-For iOS, use a self-hosted macOS runner with pre-created simulator UDIDs:
-
-```yaml
-- name: Run iOS tests
-  run: |
-    roboranch with-lease --platform ios --type simulator --label ios26 --wait 20m -- \
-      sh -c 'xcodebuild test -scheme MyApp -destination "$ROBORANCH_XCODE_DESTINATION"'
-```
-
-### GitHub-hosted Android Runner
-
-Use this mode when the workflow creates and boots one emulator inside the job. RoboRanch will still provide consistent lease and cleanup behavior, but it will not provide a pre-warmed pool across jobs.
-
-Example job-local config:
-
-```yaml
-- name: Write RoboRanch config
-  run: |
-    mkdir -p "$RUNNER_TEMP/roboranch"
-    cat > "$RUNNER_TEMP/roboranch/pool.json" <<JSON
-    {
-      "version": 1,
-      "stateDir": "$RUNNER_TEMP/roboranch/state",
-      "defaultTTL": "30m",
-      "devices": [
-        {
-          "id": "hosted-emulator",
-          "type": "emulator",
-          "serial": "emulator-5554",
-          "labels": ["emulator", "hosted"]
-        }
-      ]
-    }
-    JSON
-    echo "ROBORANCH_CONFIG=$RUNNER_TEMP/roboranch/pool.json" >> "$GITHUB_ENV"
-```
-
-After your workflow boots the emulator:
-
-```yaml
-- name: Run connected tests
-  run: roboranch with-lease --type emulator --wait 5m -- ./gradlew connectedDebugAndroidTest
-```
-
-If your emulator serial differs, generate the config after `adb devices` reports the emulator.
-
-## Cleanup Policy
-
-Android emulators are cleaned by default on release:
-
-- uninstall third-party packages
-- force-stop packages before uninstall
-- run `sync`
-- reset animation scales to `0.0`
-
-Logcat is preserved. Cleanup uses the configured repair deadline (120 seconds
-by default); a failed uninstall or cleanup deadline retains the lease for retry.
-
-RoboRanch does not call `pm trim-caches`; that command caused follow-on instrumentation installs to fail in the source pool.
-
-Physical devices are not cleaned by default. Enable cleanup per physical device only when that is acceptable for that hardware:
-
-```json
-{
-  "id": "physical-1",
-  "type": "device",
-  "serial": "REPLACE_WITH_ADB_SERIAL",
-  "cleanup": {"enabled": true}
-}
-```
-
-iOS simulator cleanup follows the configured mode. `shutdown` stops the simulator
-while preserving its contents. The erase mode shuts down, erases, boots, and waits
-for boot completion. Failed cleanup retains the lease for `release` or `gc` to retry.
-
-Physical iPhone cleanup is unsupported. Config validation rejects `cleanup.enabled: true` for an iOS `device`.
-
-## Command Reference
+## Command reference
 
 ```text
 roboranch init [--force]
@@ -577,51 +367,37 @@ roboranch status --id ID [--json] [--lease-only]
 roboranch checkout [--platform android|ios|any] [--type emulator|simulator|device|any] [--label LABEL] [--serial SERIAL_OR_UDID] [--ttl DURATION] [--wait DURATION] [--json]
 roboranch release --id ID [--lease LEASE] [--force]
 roboranch with-lease [checkout selectors] -- CMD [ARGS...]
+roboranch recycle --id ID|--all
 roboranch repair --id ID|--all
 roboranch gc [--verbose]
 ```
 
-`release --id ID` without `--lease` is the repair form: it exists to free a device whose
-holder died and left the lock behind. It refuses when the holder is still running on this
-host, because the pool is shared — CI jobs and agent sessions queue on the same devices
-through the same checkout — and releasing a live lease takes the device out from under
-whatever is using it. Pass `--lease LEASE` to release your own device, or `--force` when
-you genuinely mean to take someone else's.
+`--label` can be repeated; a target must carry every label given. Durations accept `30m`, `45s`, or plain seconds.
 
-If `checkout` reports the pool is full, wait for it: `--wait` blocks, and that is the
-queue working. Force-releasing is not the way through.
-
-For ownership monitoring, use `roboranch status --id ID --lease-only --json`.
-This reads broker metadata without invoking ADB, `simctl`, or device-health
-checks. Its JSON contains the device identity, lock, lease, and optional holder
-status; it omits `healthy` and `healthReason` because health was not measured.
-Normal `status` and `list` continue to include device health.
-
-Lease-only status is a snapshot, not a renewal or a reservation. Compare the exact
-lease token and expiry, and correlate the lease fingerprint with the lifecycle
-journal when auditing an execution. A missing or unreadable lease is not proof of
-ownership. Clients must still bound the status process and fail closed if the
-metadata cannot be verified.
-
-The exit codes are:
-
-- `0`: success
-- `1`: matching devices are currently unavailable
-- `2`: bad arguments or no selector match
-- `3`: matching devices are unhealthy
+| Exit code | Meaning |
+| --- | --- |
+| `0` | Success |
+| `1` | Matching targets exist but none is free |
+| `2` | Bad arguments, or no target matches the selectors |
+| `3` | Matching targets are unhealthy |
 
 ## Development
 
-Run the checks:
-
 ```sh
+git clone https://github.com/TracqiTechnology/RoboRanch.git
+cd RoboRanch
 go test ./...
 go vet ./...
+go build -o bin/roboranch ./cmd/roboranch
 ```
 
-Build local release targets:
+Cross-compile release targets:
 
 ```sh
 GOOS=darwin GOARCH=arm64 go build -o dist/roboranch-darwin-arm64 ./cmd/roboranch
 GOOS=linux GOARCH=amd64 go build -o dist/roboranch-linux-amd64 ./cmd/roboranch
 ```
+
+## License
+
+[MIT](LICENSE) © TracQi Technology

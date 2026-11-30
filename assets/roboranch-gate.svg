@@ -1,13 +1,141 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="20 24 60 56">
-  <title>RoboRanch — The Gate mark</title>
-  <rect x="26" y="30" width="7" height="48" rx="2" fill="#8A6A42"/>
-  <rect x="67" y="30" width="7" height="48" rx="2" fill="#8A6A42"/>
-  <rect x="22" y="26" width="56" height="9" rx="2.5" fill="#A07C4C"/>
-  <rect x="40" y="40" width="20" height="13" rx="2" fill="#11100E" stroke="#3DDC84" stroke-width="2"/>
-  <path d="M44 47 h12 M50 44 v6" stroke="#3DDC84" stroke-width="2" stroke-linecap="round"/>
-  <g stroke="#FFD23A" stroke-width="1.6">
-    <line x1="40" y1="40" x2="40" y2="35"/>
-    <line x1="60" y1="40" x2="60" y2="35"/>
-  </g>
-  <path d="M35 78 h30" stroke="#3A352E" stroke-width="3" stroke-linecap="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="40 84 432 368" width="432" height="368">
+  <title>RoboRanch</title>
+  <defs>
+    <clipPath id="badge"><rect width="512" height="512" rx="112"/></clipPath>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0B0E2A"/>
+      <stop offset="0.36" stop-color="#271A55"/>
+      <stop offset="0.58" stop-color="#7A2B78"/>
+      <stop offset="0.7" stop-color="#E05A52"/>
+      <stop offset="0.79" stop-color="#FFA94D"/>
+    </linearGradient>
+    <radialGradient id="sun" cx="0.5" cy="0.42" r="0.6">
+      <stop offset="0" stop-color="#FFF6C8"/>
+      <stop offset="0.45" stop-color="#FFD166"/>
+      <stop offset="1" stop-color="#FF7B3A"/>
+    </radialGradient>
+    <radialGradient id="sunGlow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#FFB45A" stop-opacity="0.75"/>
+      <stop offset="0.55" stop-color="#FF7A4A" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#FF7A4A" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="hillFar" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#6B2C6E"/>
+      <stop offset="1" stop-color="#3B1D4C"/>
+    </linearGradient>
+    <linearGradient id="ground" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2A1530"/>
+      <stop offset="1" stop-color="#0E0814"/>
+    </linearGradient>
+    <linearGradient id="trail" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFB766" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#FF8A4A" stop-opacity="0.04"/>
+    </linearGradient>
+    <linearGradient id="postL" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#2B1910"/>
+      <stop offset="0.6" stop-color="#4A2D1B"/>
+      <stop offset="1" stop-color="#5E3A22"/>
+    </linearGradient>
+    <linearGradient id="postR" x1="1" y1="0" x2="0" y2="0">
+      <stop offset="0" stop-color="#2B1910"/>
+      <stop offset="0.6" stop-color="#4A2D1B"/>
+      <stop offset="1" stop-color="#5E3A22"/>
+    </linearGradient>
+    <linearGradient id="beam" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#6B4428"/>
+      <stop offset="1" stop-color="#3C2416"/>
+    </linearGradient>
+    <linearGradient id="rimV" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFB060" stop-opacity="0.15"/>
+      <stop offset="0.75" stop-color="#FFB060" stop-opacity="0.9"/>
+      <stop offset="1" stop-color="#FFB060" stop-opacity="0.2"/>
+    </linearGradient>
+    <linearGradient id="rimH" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#FFB060" stop-opacity="0.1"/>
+      <stop offset="0.5" stop-color="#FFC070" stop-opacity="0.95"/>
+      <stop offset="1" stop-color="#FFB060" stop-opacity="0.1"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFE58A"/>
+      <stop offset="1" stop-color="#E0A526"/>
+    </linearGradient>
+    <linearGradient id="steel" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#8E93A8"/>
+      <stop offset="0.5" stop-color="#5A5E72"/>
+      <stop offset="1" stop-color="#34364A"/>
+    </linearGradient>
+    <radialGradient id="screen" cx="0.5" cy="0.45" r="0.7">
+      <stop offset="0" stop-color="#12352A"/>
+      <stop offset="1" stop-color="#07140F"/>
+    </radialGradient>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="5" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  
+    <!-- posts -->
+    <g>
+      <rect x="90" y="104" width="48" height="330" rx="6" fill="url(#postL)"/>
+      <rect x="374" y="104" width="48" height="330" rx="6" fill="url(#postR)"/>
+      <g stroke="#1A0F0A" stroke-opacity="0.45" stroke-width="2" stroke-linecap="round" fill="none">
+        <path d="M104 170 v70 M120 270 v90 M110 380 v30"/>
+        <path d="M392 190 v80 M406 300 v70 M398 160 v20"/>
+      </g>
+      
+      
+    </g>
+    <!-- knee braces -->
+    <path d="M138 138 H184 L138 184 Z" fill="url(#beam)"/>
+    <path d="M374 138 H328 L374 184 Z" fill="url(#beam)"/>
+    <!-- crossbeam -->
+    <path d="M52 100 H460 L452 140 H60 Z" fill="url(#beam)"/>
+    <path d="M58 100 H454" stroke="#C98A54" stroke-opacity="0.55" stroke-width="2.5" stroke-linecap="round"/>
+    <g stroke="#1A0F0A" stroke-opacity="0.5" stroke-width="2" stroke-linecap="round" fill="none">
+      <path d="M86 114 H170 M300 126 H420 M196 128 H250"/>
+    </g>
+    
+    <!-- branded RR on the beam -->
+    <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <path id="brand" d="M234 131 V108 H243 a6.5 6.5 0 0 1 0 13 H234 M242 121 L250 131 M262 131 V108 H271 a6.5 6.5 0 0 1 0 13 H262 M270 121 L278 131" stroke="#2A160C" stroke-width="8" stroke-opacity="0.55"/>
+      <path d="M234 131 V108 H243 a6.5 6.5 0 0 1 0 13 H234 M242 121 L250 131 M262 131 V108 H271 a6.5 6.5 0 0 1 0 13 H262 M270 121 L278 131" stroke="#140905" stroke-width="4.2"/>
+      <path d="M230 137 Q256 141 282 137" stroke="#140905" stroke-width="3.4"/>
+    </g>
+    <!-- chains -->
+    <g>
+      <rect x="199" y="137.5" width="10" height="15" rx="5" fill="none" stroke="url(#gold)" stroke-width="3.2"/>
+      <rect x="202.3" y="148.0" width="3.4" height="14" rx="1.7" fill="url(#gold)"/>
+      <rect x="199" y="157.5" width="10" height="15" rx="5" fill="none" stroke="url(#gold)" stroke-width="3.2"/>
+      <rect x="202.3" y="168.0" width="3.4" height="14" rx="1.7" fill="url(#gold)"/>
+      <rect x="199" y="177.5" width="10" height="15" rx="5" fill="none" stroke="url(#gold)" stroke-width="3.2"/>
+      <rect x="202.3" y="188.0" width="3.4" height="14" rx="1.7" fill="url(#gold)"/>
+      <rect x="303" y="137.5" width="10" height="15" rx="5" fill="none" stroke="url(#gold)" stroke-width="3.2"/>
+      <rect x="306.3" y="148.0" width="3.4" height="14" rx="1.7" fill="url(#gold)"/>
+      <rect x="303" y="157.5" width="10" height="15" rx="5" fill="none" stroke="url(#gold)" stroke-width="3.2"/>
+      <rect x="306.3" y="168.0" width="3.4" height="14" rx="1.7" fill="url(#gold)"/>
+      <rect x="303" y="177.5" width="10" height="15" rx="5" fill="none" stroke="url(#gold)" stroke-width="3.2"/>
+      <rect x="306.3" y="188.0" width="3.4" height="14" rx="1.7" fill="url(#gold)"/>
+    </g>
+    <!-- robot sign -->
+    <g>
+      <rect x="140" y="240" width="14" height="34" rx="5" fill="url(#steel)"/>
+      <rect x="358" y="240" width="14" height="34" rx="5" fill="url(#steel)"/>
+      <rect x="152" y="196" width="208" height="132" rx="32" fill="url(#steel)"/>
+      <rect x="160" y="204" width="192" height="116" rx="25" fill="#0B0A12"/>
+      <rect x="168" y="212" width="176" height="100" rx="19" fill="url(#screen)"/>
+      <circle cx="204" cy="200" r="5" fill="#2A2C38"/>
+      <circle cx="308" cy="200" r="5" fill="#2A2C38"/>
+      <!-- face -->
+      <g filter="url(#glow)">
+        <rect x="207" y="232" width="24" height="44" rx="12" fill="#45E38F"/>
+        <rect x="281" y="232" width="24" height="44" rx="12" fill="#45E38F"/>
+        <path d="M236 292 Q256 304 276 292" fill="none" stroke="#45E38F" stroke-width="6" stroke-linecap="round"/>
+      </g>
+      <rect x="212" y="238" width="7" height="12" rx="3.5" fill="#E9FFF2" opacity="0.85"/>
+      <rect x="286" y="238" width="7" height="12" rx="3.5" fill="#E9FFF2" opacity="0.85"/>
+      <!-- glass glare -->
+      <path d="M176 222 Q178 214 188 214 H236 L196 312 H186 Q176 312 176 302 Z" fill="#FFFFFF" opacity="0.05"/>
+    </g>
+
+  <path d="M70 440 H442" stroke="#7A5232" stroke-width="8" stroke-linecap="round"/>
 </svg>

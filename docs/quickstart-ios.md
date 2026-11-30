@@ -40,7 +40,7 @@ RoboRanch boots a shutdown simulator during checkout. For a shared runner, use s
 
 ## 3. Configure the Simulators
 
-Add the fixed UDIDs to `~/.config/roboranch/pool.json`:
+Run `roboranch init` (it prints the path it wrote, `~/Library/Application Support/roboranch/pool.json` by default on macOS) and replace its contents with the fixed UDIDs:
 
 ```json
 {
