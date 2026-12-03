@@ -215,6 +215,11 @@ func (s *LeaseStore) claimOperation(name string, holderPID int) (bool, error) {
 	return s.claimTransientLock(s.operationPath(name), holderPID)
 }
 
+// How long a transient lock may sit without a readable pid before it is treated
+// as abandoned. The window between creating the file and writing the pid is
+// microseconds; this is far beyond it.
+const unparseableLockGrace = 30 * time.Second
+
 func (s *LeaseStore) claimTransientLock(path string, holderPID int) (bool, error) {
 	ok, err := s.createLock(path, holderPID)
 	if err != nil || ok {
@@ -225,7 +230,16 @@ func (s *LeaseStore) claimTransientLock(path string, holderPID int) (bool, error
 		return false, nil
 	}
 	pid, parseErr := strconv.Atoi(strings.TrimSpace(string(data)))
-	if parseErr != nil || processAlive(pid) {
+	if parseErr != nil {
+		// createLock creates the file and then writes the pid, so a claimant killed
+		// between the two leaves a lock with no pid that no liveness check can ever
+		// clear. Treating that as held wedged every iOS checkout for 21 hours. A file
+		// this young may still be mid-write by a live claimant; an old one is abandoned.
+		info, statErr := os.Stat(path)
+		if statErr != nil || time.Since(info.ModTime()) < unparseableLockGrace {
+			return false, nil
+		}
+	} else if processAlive(pid) {
 		return false, nil
 	}
 	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {

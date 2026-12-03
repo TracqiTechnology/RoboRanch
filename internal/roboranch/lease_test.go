@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -642,4 +643,72 @@ func (f *fakeRunner) Run(_ context.Context, name string, args ...string) (string
 		return "", nil
 	}
 	return "", nil
+}
+
+// A roboranch killed between creating an operation lock and writing its pid
+// leaves a zero-byte file. On 2026-12-01 one such file made every iOS checkout
+// on the Mac Studio fail with "capacity check is already in progress" for 21
+// hours: the claim path read the empty file, could not parse a pid, and treated
+// the lock as held forever.
+func writeOperationLockForTest(t *testing.T, store *LeaseStore, name, content string, age time.Duration) string {
+	t.Helper()
+	path := store.operationPath(name)
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	when := time.Now().Add(-age)
+	if err := os.Chtimes(path, when, when); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestIOSCheckoutRecoversFromAbandonedEmptyCapacityLock(t *testing.T) {
+	runner := newSimulatorRunner(map[string]string{"SIM-1": "Shutdown", "SIM-2": "Shutdown"})
+	app, rt := capacityTestApp(t, runner)
+	writeOperationLockForTest(t, rt.store, "ios-simulator-capacity", "", 21*time.Hour)
+	options := checkoutOptions{
+		platform: PlatformIOS, deviceType: DeviceTypeSimulator, ttl: time.Minute, holderPID: os.Getpid(),
+	}
+
+	result, code, err := app.checkout(context.Background(), rt, options)
+	if err != nil || code != exitOK {
+		t.Fatalf("checkout wedged behind an abandoned empty capacity lock: code=%d err=%v", code, err)
+	}
+	device, _ := findDevice(rt.config.Devices, result.ID)
+	if err := app.releaseDevice(context.Background(), rt, device, result.Lease); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestClaimOperationReapsOnlyAbandonedUnparseableLocks(t *testing.T) {
+	cases := []struct {
+		name    string
+		content string
+		age     time.Duration
+		want    bool
+	}{
+		{"empty and old", "", time.Hour, true},
+		{"garbage and old", "not-a-pid\n", time.Hour, true},
+		// A live claimant creates the file and writes its pid a moment later;
+		// a lock that young must not be taken from it.
+		{"empty and just created", "", 0, false},
+		{"live pid", strconv.Itoa(os.Getpid()) + "\n", time.Hour, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			store, err := newLeaseStore(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			writeOperationLockForTest(t, store, "ios-simulator-capacity", tc.content, tc.age)
+			got, err := store.claimOperation("ios-simulator-capacity", os.Getpid())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != tc.want {
+				t.Fatalf("claimOperation = %v, want %v", got, tc.want)
+			}
+		})
+	}
 }
