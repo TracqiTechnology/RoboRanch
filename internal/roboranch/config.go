@@ -141,8 +141,15 @@ func (c *Config) applyDefaultsAndValidate() error {
 			if device.Type == DeviceTypePhysical && device.cleanupEnabled() {
 				return fmt.Errorf("device %q cannot enable cleanup for a physical iOS device", device.ID)
 			}
-			if device.Type == DeviceTypeSimulator && c.Limits.IOSSimulators.MaxBooted != nil && device.cleanupMode() != CleanupShutdown {
-				return fmt.Errorf("device %q must use cleanup mode shutdown when limits.iosSimulators.maxBooted is configured", device.ID)
+			if device.Type == DeviceTypeSimulator {
+				limits := c.Limits.IOSSimulators
+				if limits.PrebootedOnly {
+					if device.cleanupMode() != CleanupNone {
+						return fmt.Errorf("device %q must use cleanup mode none in a prebooted pool", device.ID)
+					}
+				} else if limits.MaxBooted != nil && device.cleanupMode() != CleanupShutdown {
+					return fmt.Errorf("device %q must use cleanup mode shutdown when limits.iosSimulators.maxBooted is configured", device.ID)
+				}
 			}
 			if device.SystemdUnit != "" || device.LaunchdLabel != "" || device.AVD != "" || device.Port != 0 || device.Snapshot != "" || len(device.EmulatorFlags) > 0 {
 				return fmt.Errorf("device %q uses Android emulator fields with platform ios", device.ID)

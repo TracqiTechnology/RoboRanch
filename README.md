@@ -231,6 +231,7 @@ Top-level fields:
 | `defaultTTL` | `30m` | Lease lifetime. Expired leases are reaped by `gc` and before checkout. |
 | `repairTimeout` | `2m` | How long repair and cleanup wait for a virtual target to boot. |
 | `limits.iosSimulators.maxBooted` | unlimited | Host-wide cap on booted iOS simulators, including ones started outside RoboRanch. Checkout waits rather than shutting down someone else's session. |
+| `limits.iosSimulators.prebootedOnly` | false | Lease healthy, already-booted simulators from a fixed pool. Busy jobs wait. Release leaves each simulator running. |
 
 Per-device fields:
 
@@ -249,7 +250,7 @@ Per-device fields:
 | `bootTimeout` | Per-device boot deadline; overrides `repairTimeout`. |
 | `notes` | Free text for humans. |
 
-Validation rules worth knowing: setting a boot limit requires `cleanup.mode: "shutdown"` on every iOS simulator, `shutdown` applies only to iOS simulators, and physical iPhones support only `none`.
+Validation rules worth knowing: on-demand pools with a boot limit use `cleanup.mode: "shutdown"` on every iOS simulator. Fixed pools use `cleanup.mode: "none"`, `shutdown` applies only to iOS simulators, and physical iPhones support only `none`.
 
 ## Keeping emulators warm
 
@@ -327,10 +328,12 @@ Step-by-step guides: [macOS Android](docs/quickstart-macos.md), [Linux Android](
 **iOS simulators** follow `cleanup.mode`:
 
 - `reset` (default) shuts down, erases, boots, and waits for boot completion.
-- `shutdown` powers the simulator off and keeps its contents. It's required with `limits.iosSimulators.maxBooted`.
+- `shutdown` powers the simulator off and keeps its contents. Use it for on-demand pools with a boot limit.
 - `none` leaves the simulator booted with its apps installed, for prepare-once pools.
 
 CoreSimulator wears out after a few hundred launch cycles on one boot, so simulators reboot without erasing every `recycleAfter` leases (default 50). Run `roboranch recycle --all` between long test batteries to do it by hand; leased simulators are skipped. Failed cleanup keeps the lease for `release` or `gc` to retry.
+
+With `prebootedOnly`, checkout verifies that SpringBoard is running. Release and stale-lease cleanup keep the simulator booted, and automatic recycling is disabled. During a maintenance window, use `roboranch repair --id ID` to bring an offline member back. Repair and recycle respect the boot cap and require active simulator leases to finish.
 
 **Physical iPhones** are never cleaned. Config validation rejects cleanup on an iOS `device`.
 
