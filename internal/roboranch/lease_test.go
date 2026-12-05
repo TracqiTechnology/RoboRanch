@@ -768,3 +768,61 @@ func TestPrebootedPoolPreservesDevicesAcrossCheckoutReleaseAndGC(t *testing.T) {
 		t.Fatalf("fixed pool changed simulator lifecycle: %v", runner.callList())
 	}
 }
+
+func TestPreparePoolDrainsDirectLeasesBeforeBootingAllMembers(t *testing.T) {
+	runner := newSimulatorRunner(map[string]string{"SIM-1": "Booted", "SIM-2": "Shutdown"})
+	runner.bootStarted = make(chan struct{})
+	runner.allowBoot = make(chan struct{})
+	defer func() {
+		select {
+		case <-runner.allowBoot:
+		default:
+			close(runner.allowBoot)
+		}
+	}()
+	app, rt := capacityTestApp(t, runner)
+	maxBooted := 2
+	rt.config.Limits.IOSSimulators = IOSSimulatorLimits{MaxBooted: &maxBooted, PrebootedOnly: true}
+	for i := range rt.config.Devices {
+		rt.config.Devices[i].Cleanup = &CleanupConfig{Mode: string(CleanupNone)}
+	}
+	rt.backends = newBackendRegistry(rt.config, runner)
+	options := checkoutOptions{platform: PlatformIOS, deviceType: DeviceTypeSimulator, ttl: time.Hour, holderPID: os.Getpid()}
+	lease, code, err := app.checkout(context.Background(), rt, options)
+	if err != nil || code != exitOK {
+		t.Fatal(code, err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- app.preparePool(ctx, rt, rt.config.Devices) }()
+	for {
+		if _, err := os.Stat(rt.store.operationPath("ios-simulator-capacity")); err == nil {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal("maintenance did not reserve capacity")
+		case <-time.After(time.Millisecond):
+		}
+	}
+	if runner.called("bootstatus") {
+		t.Fatal("boot during active lease")
+	}
+	if err := app.releaseDevice(ctx, rt, rt.config.Devices[0], lease.Lease); err != nil {
+		t.Fatal(err)
+	}
+	if _, code, _ := app.tryCheckout(ctx, rt, options); code != exitUnavailable {
+		t.Fatalf("direct checkout raced maintenance: %d", code)
+	}
+	close(runner.allowBoot)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if runner.bootedCount() != 2 || runner.called("bootstatus SIM-1") {
+		t.Fatal("failed to preserve warm member and prepare cold member")
+	}
+	if _, code, err = app.checkout(ctx, rt, options); err != nil || code != exitOK {
+		t.Fatal("admission did not reopen", code, err)
+	}
+}
