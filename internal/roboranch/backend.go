@@ -54,7 +54,7 @@ func newBackendRegistry(cfg Config, runner CommandRunner) backendRegistry {
 			adb:  newADB(cfg.adbPath(), runner),
 			host: newHostManager(runner),
 		},
-		ios: iosBackend{runner: runner},
+		ios: iosBackend{runner: runner, prebootedOnly: cfg.Limits.IOSSimulators.PrebootedOnly},
 	}
 }
 
@@ -145,7 +145,8 @@ func (b androidBackend) environment(device DeviceConfig) []string {
 }
 
 type iosBackend struct {
-	runner CommandRunner
+	runner        CommandRunner
+	prebootedOnly bool
 }
 
 type simctlDevice struct {
@@ -181,6 +182,14 @@ func (b iosBackend) simulatorHealth(ctx context.Context, device DeviceConfig) de
 			}
 			if candidate.State != "Booted" {
 				return deviceHealth{reason: "simulator is " + strings.ToLower(candidate.State)}
+			}
+			if b.prebootedOnly {
+				probe, cancel := context.WithTimeout(ctx, 5*time.Second)
+				defer cancel()
+				out, err := b.runner.Run(probe, "xcrun", "simctl", "spawn", device.Serial, "launchctl", "print", "user/foreground/com.apple.SpringBoard")
+				if err != nil || !strings.Contains(out, "\n\tstate = running\n") {
+					return deviceHealth{reason: "SpringBoard is not running or did not answer"}
+				}
 			}
 			return deviceHealth{healthy: true}
 		}

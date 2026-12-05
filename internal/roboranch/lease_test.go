@@ -548,6 +548,12 @@ func (f *simulatorRunner) Run(_ context.Context, name string, args ...string) (s
 		}})
 		return string(data), err
 	}
+	if len(args) == 6 && args[1] == "spawn" && args[5] == "user/foreground/com.apple.SpringBoard" {
+		if f.state(args[2]) == "Booted" {
+			return "user/foreground/com.apple.SpringBoard = {\n\tstate = running\n}", nil
+		}
+		return "", errors.New("simulator is down")
+	}
 	if name == "xcrun" && len(args) >= 4 && args[0] == "simctl" && args[1] == "bootstatus" {
 		if f.bootStarted != nil {
 			f.startOnce.Do(func() { close(f.bootStarted) })
@@ -710,5 +716,55 @@ func TestClaimOperationReapsOnlyAbandonedUnparseableLocks(t *testing.T) {
 				t.Fatalf("claimOperation = %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestPrebootedPoolPreservesDevicesAcrossCheckoutReleaseAndGC(t *testing.T) {
+	runner := newSimulatorRunner(map[string]string{"SIM-1": "Shutdown", "SIM-2": "Booted"})
+	app, rt := capacityTestApp(t, runner)
+	rt.config.Limits.IOSSimulators.PrebootedOnly = true
+	for i := range rt.config.Devices {
+		rt.config.Devices[i].Cleanup = &CleanupConfig{Mode: string(CleanupNone)}
+	}
+	if err := rt.config.applyDefaultsAndValidate(); err != nil {
+		t.Fatal(err)
+	}
+	rt.backends = newBackendRegistry(rt.config, runner)
+	options := checkoutOptions{platform: PlatformIOS, deviceType: DeviceTypeSimulator, ttl: time.Minute, holderPID: os.Getpid()}
+	result, code, err := app.checkout(context.Background(), rt, options)
+	if err != nil || code != exitOK || result.ID != "sim-2" {
+		t.Fatalf("warm checkout: %v %v %v", result, code, err)
+	}
+	device := rt.config.Devices[1]
+	action := func() error { t.Fatal("maintenance ran without capacity or during a lease"); return nil }
+	if err := rt.simulatorMaintenance(device, action); err == nil {
+		t.Fatal("maintenance accepted during active lease")
+	}
+	if _, code, _ := app.checkout(context.Background(), rt, options); code != exitUnavailable {
+		t.Fatalf("busy pool returned %d", code)
+	}
+	for i := 0; i < defaultRecycleAfterCycles; i++ {
+		rt.store.recordCycle(device.ID)
+	}
+	if err := app.releaseDevice(context.Background(), rt, device, result.Lease); err != nil {
+		t.Fatal(err)
+	}
+	if err := rt.simulatorMaintenance(rt.config.Devices[0], action); err == nil {
+		t.Fatal("maintenance exceeded the cap")
+	}
+	if _, ok, err := rt.store.acquire(device, 999999, -time.Minute); err != nil || !ok {
+		t.Fatal("could not create stale lease")
+	}
+	if n, kept := app.gc(context.Background(), rt, nil); n != 1 || kept != 0 {
+		t.Fatalf("gc: %d reaped, %d retained", n, kept)
+	}
+	runner.mu.Lock()
+	runner.states["SIM-2"] = "Shutdown"
+	runner.mu.Unlock()
+	if _, code, _ := app.checkout(context.Background(), rt, options); code != exitUnhealthy {
+		t.Fatalf("cold pool returned %d", code)
+	}
+	if runner.called("simctl boot") || runner.called("simctl shutdown") || runner.called("simctl erase") {
+		t.Fatalf("fixed pool changed simulator lifecycle: %v", runner.callList())
 	}
 }

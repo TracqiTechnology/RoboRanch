@@ -12,6 +12,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -615,7 +616,9 @@ func (a *App) cmdRecycle(args []string) error {
 				continue
 			}
 		}
-		if err := rt.backends.forDevice(device).recycle(context.Background(), rt.config, device, a.stderr); err != nil {
+		if err := rt.simulatorMaintenance(device, func() error {
+			return rt.backends.forDevice(device).recycle(context.Background(), rt.config, device, a.stderr)
+		}); err != nil {
 			failed++
 			fmt.Fprintf(a.stderr, "roboranch: recycle: %s failed: %s\n", device.ID, err)
 			continue
@@ -626,6 +629,45 @@ func (a *App) cmdRecycle(args []string) error {
 	fmt.Fprintf(a.stderr, "roboranch: recycle done: recycled=%d skipped=%d failed=%d\n", recycled, skipped, failed)
 	if failed > 0 {
 		return commandError{code: exitUnhealthy, err: fmt.Errorf("recycle failed for %d simulator(s)", failed)}
+	}
+	return nil
+}
+
+// A simulator boot can interrupt XCTest on another device on this host.
+// Explicit maintenance of the fixed pool needs a quiet window. Checkout
+// takes the same capacity lock, so no new simulator lease can race the check.
+func (rt *runtimeState) simulatorMaintenance(device DeviceConfig, action func() error) error {
+	if !rt.config.Limits.IOSSimulators.PrebootedOnly || device.Type != DeviceTypeSimulator {
+		return action()
+	}
+	const lock = "ios-simulator-capacity"
+	claimed, err := rt.store.claimOperation(lock, os.Getpid())
+	if err != nil {
+		return err
+	}
+	if !claimed {
+		return fmt.Errorf("iOS pool operation in progress")
+	}
+	defer rt.store.clearOperation(lock)
+	for _, member := range rt.config.Devices {
+		if member.Type == DeviceTypeSimulator && rt.store.locked(member.ID) {
+			return fmt.Errorf("iOS simulator %s has a lease; maintenance must wait", member.ID)
+		}
+	}
+	if limit := rt.config.iosSimulatorMaxBooted(); limit > 0 {
+		booted, err := rt.backends.ios.bootedSimulators(context.Background())
+		if err != nil {
+			return err
+		}
+		if len(booted) >= limit && !slices.ContainsFunc(booted, func(sim simctlDevice) bool { return sim.UDID == device.Serial }) {
+			return fmt.Errorf("iOS simulator boot capacity is occupied")
+		}
+	}
+	if err := action(); err != nil {
+		return err
+	}
+	if health := rt.backends.ios.health(context.Background(), device); !health.healthy {
+		return fmt.Errorf("simulator %s after maintenance: %s", device.ID, health.reason)
 	}
 	return nil
 }
@@ -686,7 +728,9 @@ func (a *App) cmdRepair(args []string) error {
 				return
 			}
 			fmt.Fprintf(a.stderr, "roboranch: repair: restarting %s\n", device.ID)
-			if err := backend.repair(context.Background(), rt.config, device); err != nil {
+			if err := rt.simulatorMaintenance(device, func() error {
+				return backend.repair(context.Background(), rt.config, device)
+			}); err != nil {
 				failed++
 				fmt.Fprintf(a.stderr, "roboranch: repair: %s failed: %s\n", device.ID, err)
 				return
@@ -790,7 +834,7 @@ func (a *App) release(
 // reported and not fatal: the lease still releases, and the next release tries
 // again.
 func (a *App) maintainAfterRelease(ctx context.Context, rt *runtimeState, device DeviceConfig) {
-	if device.cleanupMode() != CleanupNone {
+	if device.cleanupMode() != CleanupNone || (rt.config.Limits.IOSSimulators.PrebootedOnly && device.Type == DeviceTypeSimulator) {
 		rt.store.resetCycles(device.ID)
 		return
 	}
@@ -918,7 +962,8 @@ func (a *App) tryCheckout(ctx context.Context, rt *runtimeState, options checkou
 	capacityLocked := false
 	capacityBlocked := false
 	maxBooted := rt.config.iosSimulatorMaxBooted()
-	if maxBooted > 0 && hasIOSSimulator(candidates) {
+	fixedPool := rt.config.Limits.IOSSimulators.PrebootedOnly
+	if (fixedPool || maxBooted > 0) && hasIOSSimulator(candidates) {
 		claimed, err := rt.store.claimOperation("ios-simulator-capacity", os.Getpid())
 		if err != nil {
 			return CheckoutResult{}, exitUnavailable, err
@@ -933,29 +978,9 @@ func (a *App) tryCheckout(ctx context.Context, rt *runtimeState, options checkou
 			if err != nil {
 				return CheckoutResult{}, exitUnhealthy, err
 			}
-			if len(booted) >= maxBooted {
-				// At the ceiling, a simulator that is ALREADY booted is still
-				// leasable: handing it over boots nothing, so it cannot push
-				// the count higher. Only candidates that would need a boot are
-				// dropped.
-				//
-				// Dropping all of them used to wedge the pool beyond recovery.
-				// `cleanup: shutdown` is mandatory once maxBooted is set
-				// (config.go:144), so an unleased pooled simulator is normally
-				// powered off — but anything that leaves one booted without a
-				// lease (`repair --all`, a killed run, an interrupted release)
-				// spends capacity nobody holds. With the ceiling at four, four
-				// idle booted devices refused every checkout, and since none
-				// was leased, none would ever release to free a slot.
-				//
-				// Reusing them instead lets the pool drain itself: each lease
-				// shuts its device down on release, so the count falls back
-				// under the ceiling without anyone intervening.
-				// Booted AND unleased. A booted device someone holds is not
-				// spare capacity, it is capacity in use — treating it as
-				// reusable would turn an honestly-contended pool's "capacity
-				// reached" into "no healthy device", which says the opposite
-				// of what happened.
+			if maxBooted > 0 && len(booted) >= maxBooted {
+				// A booted simulator can accept a lease at the ceiling. A cold
+				// simulator would take another host slot.
 				reusable := onlyBootedIOSSimulators(candidates, booted)
 				if hasUnleasedIOSSimulator(rt, reusable) {
 					candidates = reusable
@@ -997,7 +1022,7 @@ func (a *App) tryCheckout(ctx context.Context, rt *runtimeState, options checkou
 			}
 			health := backend.health(ctx, device)
 			if !health.healthy {
-				if backend.repairable(device) {
+				if backend.repairable(device) && !(fixedPool && device.Type == DeviceTypeSimulator) {
 					lease, ok, err := rt.store.acquireLocked(device, options.holderPID, options.ttl)
 					if err != nil {
 						return CheckoutResult{}, exitUnavailable, err
@@ -1048,6 +1073,9 @@ func (a *App) tryCheckout(ctx context.Context, rt *runtimeState, options checkou
 			return result, code, err
 		}
 
+	}
+	if fixedPool && hadLocked && hasIOSSimulator(candidates) {
+		return CheckoutResult{}, exitUnavailable, fmt.Errorf("matching prebooted simulators are busy")
 	}
 	if !hadHealthy {
 		return CheckoutResult{}, exitUnhealthy, fmt.Errorf("no healthy device available")

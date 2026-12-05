@@ -48,7 +48,8 @@ type LimitsConfig struct {
 }
 
 type IOSSimulatorLimits struct {
-	MaxBooted *int `json:"maxBooted,omitempty"`
+	MaxBooted     *int `json:"maxBooted,omitempty"`
+	PrebootedOnly bool `json:"prebootedOnly,omitempty"`
 }
 
 type BackendConfig struct {
