@@ -100,6 +100,8 @@ func (a *App) execute(args []string) int {
 		err = a.cmdWithLease(commandArgs)
 	case "recycle":
 		err = a.cmdRecycle(commandArgs)
+	case "prepare-pool":
+		err = a.cmdPreparePool(commandArgs)
 	case "repair":
 		err = a.cmdRepair(commandArgs)
 	case "gc":
@@ -152,6 +154,7 @@ Commands:
   release --id ID [--lease LEASE]        Cleanup and release a device
   with-lease [selectors] -- CMD [ARGS...] Run a command with a leased device
   recycle --id ID|--all                  Reboot idle simulators, preserving installed apps
+  prepare-pool --label LABEL [--wait 2h] Drain simulator leases and prepare fixed pool members
   repair --id ID|--all                   Restart unhealthy virtual devices
   gc [--verbose]                         Reap stale or expired leases
 
@@ -649,13 +652,25 @@ func (rt *runtimeState) simulatorMaintenance(device DeviceConfig, action func() 
 		return fmt.Errorf("iOS pool operation in progress")
 	}
 	defer rt.store.clearOperation(lock)
+	if member := rt.leasedSimulator(); member != "" {
+		return fmt.Errorf("iOS simulator %s has a lease; maintenance must wait", member)
+	}
+	return rt.maintainIdleSimulator(context.Background(), device, action)
+}
+
+func (rt *runtimeState) leasedSimulator() string {
 	for _, member := range rt.config.Devices {
 		if member.Type == DeviceTypeSimulator && rt.store.locked(member.ID) {
-			return fmt.Errorf("iOS simulator %s has a lease; maintenance must wait", member.ID)
+			return member.ID
 		}
 	}
+	return ""
+}
+
+// Caller holds the host capacity lock and has drained all simulator leases.
+func (rt *runtimeState) maintainIdleSimulator(ctx context.Context, device DeviceConfig, action func() error) error {
 	if limit := rt.config.iosSimulatorMaxBooted(); limit > 0 {
-		booted, err := rt.backends.ios.bootedSimulators(context.Background())
+		booted, err := rt.backends.ios.bootedSimulators(ctx)
 		if err != nil {
 			return err
 		}
@@ -666,7 +681,7 @@ func (rt *runtimeState) simulatorMaintenance(device DeviceConfig, action func() 
 	if err := action(); err != nil {
 		return err
 	}
-	if health := rt.backends.ios.health(context.Background(), device); !health.healthy {
+	if health := rt.backends.ios.health(ctx, device); !health.healthy {
 		return fmt.Errorf("simulator %s after maintenance: %s", device.ID, health.reason)
 	}
 	return nil

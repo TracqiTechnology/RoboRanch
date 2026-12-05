@@ -333,7 +333,7 @@ Step-by-step guides: [macOS Android](docs/quickstart-macos.md), [Linux Android](
 
 CoreSimulator wears out after a few hundred launch cycles on one boot, so simulators reboot without erasing every `recycleAfter` leases (default 50). Run `roboranch recycle --all` between long test batteries to do it by hand; leased simulators are skipped. Failed cleanup keeps the lease for `release` or `gc` to retry.
 
-With `prebootedOnly`, checkout verifies that SpringBoard is running. Release and stale-lease cleanup keep the simulator booted, and automatic recycling is disabled. During a maintenance window, use `roboranch repair --id ID` to bring an offline member back. Repair and recycle respect the boot cap and require active simulator leases to finish.
+With `prebootedOnly`, checkout verifies that SpringBoard is running. Release and stale-lease cleanup keep the simulator booted, and automatic recycling is disabled. At host startup or during maintenance, `roboranch prepare-pool --label sim-pool --wait 2h` pauses new iOS simulator leases while existing holders finish, then prepares the designated members together. Healthy members keep running. For one device, use `roboranch repair --id ID` to bring an offline member back. Repair and recycle respect the boot cap and require active simulator leases to finish.
 
 **Physical iPhones** are never cleaned. Config validation rejects cleanup on an iOS `device`.
 
