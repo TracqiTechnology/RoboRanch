@@ -470,7 +470,10 @@ func (a *App) cmdWithLease(args []string) error {
 	cmd.Stdout = a.stdout
 	cmd.Stderr = a.stderr
 	cmd.Stdin = os.Stdin
-	cmd.Env = append(environmentWithout(os.Environ(),
+	// Metadata names vary per device, so inherited ROBORANCH_META_* variables
+	// (from an enclosing lease) are dropped by prefix: another device's
+	// accounts must not reach this holder.
+	cmd.Env = append(environmentWithoutPrefix(environmentWithout(os.Environ(),
 		"ANDROID_SERIAL",
 		"ROBORANCH_DEVICE_ID",
 		"ROBORANCH_LEASE_ID",
@@ -479,13 +482,14 @@ func (a *App) cmdWithLease(args []string) error {
 		"ROBORANCH_TARGET_ID",
 		"ROBORANCH_IOS_UDID",
 		"ROBORANCH_XCODE_DESTINATION",
-	),
+	), metadataEnvironmentPrefix),
 		"ROBORANCH_DEVICE_ID="+result.ID,
 		"ROBORANCH_LEASE_ID="+result.Lease,
 		"ROBORANCH_PLATFORM="+string(result.Platform),
 		"ROBORANCH_DEVICE_TYPE="+string(result.Type),
 		"ROBORANCH_TARGET_ID="+result.Serial,
 	)
+	cmd.Env = append(cmd.Env, metadataEnvironment(device)...)
 	cmd.Env = append(cmd.Env, rt.backends.forDevice(device).environment(device)...)
 
 	// Own process group, so a signal can be forwarded to the child AND anything
@@ -1067,7 +1071,7 @@ func (a *App) tryCheckout(ctx context.Context, rt *runtimeState, options checkou
 						return CheckoutResult{}, 0, nil
 					}
 					hadHealthy = true
-					return checkoutResult(lease), exitOK, nil
+					return checkoutResult(lease, device), exitOK, nil
 				} else {
 					fmt.Fprintf(a.stderr, "roboranch: skip: %s unhealthy: %s\n", device.ID, health.reason)
 					return CheckoutResult{}, 0, nil
@@ -1083,7 +1087,7 @@ func (a *App) tryCheckout(ctx context.Context, rt *runtimeState, options checkou
 				fmt.Fprintf(a.stderr, "roboranch: skip: %s already locked\n", device.ID)
 				return CheckoutResult{}, 0, nil
 			}
-			return checkoutResult(lease), exitOK, nil
+			return checkoutResult(lease, device), exitOK, nil
 		}()
 		if err != nil || result.ID != "" {
 			return result, code, err
@@ -1102,7 +1106,7 @@ func (a *App) tryCheckout(ctx context.Context, rt *runtimeState, options checkou
 	return CheckoutResult{}, exitUnavailable, fmt.Errorf("no device available")
 }
 
-func checkoutResult(lease *Lease) CheckoutResult {
+func checkoutResult(lease *Lease, device DeviceConfig) CheckoutResult {
 	return CheckoutResult{
 		Lease:     lease.LeaseID,
 		ID:        lease.ID,
@@ -1110,6 +1114,7 @@ func checkoutResult(lease *Lease) CheckoutResult {
 		Serial:    lease.Serial,
 		Type:      lease.Type,
 		ExpiresAt: lease.ExpiresAt,
+		Metadata:  cloneMetadata(device.Metadata),
 	}
 }
 
@@ -1222,6 +1227,7 @@ func (a *App) leaseStatus(rt *runtimeState, device DeviceConfig) LeaseStatus {
 		Type:        device.Type,
 		Serial:      device.Serial,
 		Labels:      append([]string(nil), device.Labels...),
+		Metadata:    cloneMetadata(device.Metadata),
 		Locked:      locked,
 		Lease:       lease,
 		HolderAlive: holderAlive,

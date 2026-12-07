@@ -55,8 +55,9 @@ buffer can still wrap. Unreadable lease metadata is retained for investigation.
 
 For ownership monitoring, use `roboranch status --id ID --lease-only --json`.
 This reads broker metadata without invoking ADB, `simctl`, or device-health
-checks. Its JSON contains the device identity, lock, lease, and optional holder
-status; it omits `healthy` and `healthReason` because health was not measured.
+checks. Its JSON contains the device identity, any configured `metadata`, lock,
+lease, and optional holder status; it omits `healthy` and `healthReason` because
+health was not measured.
 Normal `status` and `list` continue to include device health.
 
 Lease-only status is a snapshot, not a renewal or a reservation. Compare the exact
