@@ -203,8 +203,44 @@ While the command runs, `with-lease` exports:
 | `ANDROID_SERIAL` | Android | ADB serial, which Gradle and `adb` respect |
 | `ROBORANCH_IOS_UDID` | iOS | Simulator or iPhone UDID |
 | `ROBORANCH_XCODE_DESTINATION` | iOS | A complete `xcodebuild -destination` value |
+| `ROBORANCH_META_<KEY>` | targets with [`metadata`](#device-metadata) | One variable per metadata key |
 
 When the command exits, RoboRanch applies cleanup and releases the lease, and `with-lease` returns your command's exit code. If `with-lease` itself is interrupted, it stops the command, still releases the lease, and exits with `128 + signal`.
+
+## Device metadata
+
+A target can carry a `metadata` object of string pairs, and whoever leases the target reads them back. Use it to bind something to one target, such as the QA test accounts a suite signs in with: the suite that holds the lease is the only one using that target's accounts.
+
+```json
+{
+  "id": "pixel-1",
+  "type": "device",
+  "serial": "<adb serial>",
+  "metadata": {
+    "qa.billfold.member": "tracqi.qa+11@tracqi.com",
+    "qa.billfold.firmOwner": "tracqi.qa+12@tracqi.com"
+  }
+}
+```
+
+The lease holder gets the pairs three ways:
+
+- `with-lease` exports each one as `ROBORANCH_META_<KEY>`, with the key upper-cased and every character that is not a letter or digit turned into `_`. The example above exports `ROBORANCH_META_QA_BILLFOLD_MEMBER` and `ROBORANCH_META_QA_BILLFOLD_FIRMOWNER`. Any `ROBORANCH_META_*` variable inherited from an enclosing lease is dropped first.
+- `checkout --json` adds a `metadata` object. Every other field is unchanged.
+- `status --id ID --json` (with or without `--lease-only`) and `list --json` include it too.
+
+A target without metadata has no `metadata` field and exports no `ROBORANCH_META_*` variables, so its JSON is the same as before.
+
+`roboranch doctor` and every other command reject a config that breaks these rules:
+
+- A key matches `^[A-Za-z][A-Za-z0-9_.-]{0,63}$`.
+- A value is 1 to 512 characters, with no newline, carriage return, or NUL.
+- Two keys on one target do not export the same variable name (`qa.member` and `qa-member` both become `ROBORANCH_META_QA_MEMBER`).
+- The same value does not appear under the same key on two targets of one config. Binding one account to two targets would let two suites run as it at once, so the error names both target ids. The same value under different keys is fine, and comparison is exact, so `A@x.com` and `a@x.com` count as different.
+
+Uniqueness across hosts is your job. Each host has its own pool, and RoboRanch only checks the pool it loads. If two hosts both list `tracqi.qa+11@tracqi.com` under `qa.billfold.member`, nothing stops two suites from using it at once.
+
+Metadata is printed by `list` and `status`, passed to the leased command's environment, and written to `pool.json` in plain text. Keep identifiers in it, not passwords or tokens.
 
 ## Supported targets
 

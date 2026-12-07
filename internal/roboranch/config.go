@@ -160,6 +160,9 @@ func (c *Config) applyDefaultsAndValidate() error {
 		if device.Labels == nil {
 			device.Labels = []string{}
 		}
+		if err := validateDeviceMetadata(device.ID, device.Metadata); err != nil {
+			return err
+		}
 		if device.LogPath != "" {
 			device.LogPath = expandPath(device.LogPath)
 		}
@@ -169,7 +172,7 @@ func (c *Config) applyDefaultsAndValidate() error {
 			}
 		}
 	}
-	return nil
+	return validateMetadataUniqueness(c.Devices)
 }
 
 func (c Config) hasPlatform(platform Platform) bool {

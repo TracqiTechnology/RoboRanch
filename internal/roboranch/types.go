@@ -57,22 +57,23 @@ type BackendConfig struct {
 }
 
 type DeviceConfig struct {
-	ID            string         `json:"id"`
-	Platform      Platform       `json:"platform,omitempty"`
-	Type          DeviceType     `json:"type"`
-	Serial        string         `json:"serial"`
-	Labels        []string       `json:"labels,omitempty"`
-	Notes         string         `json:"notes,omitempty"`
-	Cleanup       *CleanupConfig `json:"cleanup,omitempty"`
-	Backend       string         `json:"backend,omitempty"`
-	LaunchdLabel  string         `json:"launchdLabel,omitempty"`
-	SystemdUnit   string         `json:"systemdUnit,omitempty"`
-	AVD           string         `json:"avd,omitempty"`
-	Port          int            `json:"port,omitempty"`
-	Snapshot      string         `json:"snapshot,omitempty"`
-	LogPath       string         `json:"logPath,omitempty"`
-	BootTimeout   string         `json:"bootTimeout,omitempty"`
-	EmulatorFlags []string       `json:"emulatorFlags,omitempty"`
+	ID            string            `json:"id"`
+	Platform      Platform          `json:"platform,omitempty"`
+	Type          DeviceType        `json:"type"`
+	Serial        string            `json:"serial"`
+	Labels        []string          `json:"labels,omitempty"`
+	Notes         string            `json:"notes,omitempty"`
+	Metadata      map[string]string `json:"metadata,omitempty"`
+	Cleanup       *CleanupConfig    `json:"cleanup,omitempty"`
+	Backend       string            `json:"backend,omitempty"`
+	LaunchdLabel  string            `json:"launchdLabel,omitempty"`
+	SystemdUnit   string            `json:"systemdUnit,omitempty"`
+	AVD           string            `json:"avd,omitempty"`
+	Port          int               `json:"port,omitempty"`
+	Snapshot      string            `json:"snapshot,omitempty"`
+	LogPath       string            `json:"logPath,omitempty"`
+	BootTimeout   string            `json:"bootTimeout,omitempty"`
+	EmulatorFlags []string          `json:"emulatorFlags,omitempty"`
 }
 
 type CleanupConfig struct {
@@ -177,14 +178,15 @@ type Lease struct {
 
 // LeaseStatus is broker metadata only. Reading it never probes the device.
 type LeaseStatus struct {
-	ID          string     `json:"id"`
-	Platform    Platform   `json:"platform"`
-	Type        DeviceType `json:"type"`
-	Serial      string     `json:"serial"`
-	Labels      []string   `json:"labels,omitempty"`
-	Locked      bool       `json:"locked"`
-	Lease       *Lease     `json:"lease,omitempty"`
-	HolderAlive *bool      `json:"holderAlive,omitempty"`
+	ID          string            `json:"id"`
+	Platform    Platform          `json:"platform"`
+	Type        DeviceType        `json:"type"`
+	Serial      string            `json:"serial"`
+	Labels      []string          `json:"labels,omitempty"`
+	Metadata    map[string]string `json:"metadata,omitempty"`
+	Locked      bool              `json:"locked"`
+	Lease       *Lease            `json:"lease,omitempty"`
+	HolderAlive *bool             `json:"holderAlive,omitempty"`
 }
 
 type DeviceStatus struct {
@@ -194,10 +196,11 @@ type DeviceStatus struct {
 }
 
 type CheckoutResult struct {
-	Lease     string     `json:"lease"`
-	ID        string     `json:"id"`
-	Platform  Platform   `json:"platform"`
-	Serial    string     `json:"serial"`
-	Type      DeviceType `json:"type"`
-	ExpiresAt time.Time  `json:"expiresAt"`
+	Lease     string            `json:"lease"`
+	ID        string            `json:"id"`
+	Platform  Platform          `json:"platform"`
+	Serial    string            `json:"serial"`
+	Type      DeviceType        `json:"type"`
+	ExpiresAt time.Time         `json:"expiresAt"`
+	Metadata  map[string]string `json:"metadata,omitempty"`
 }
