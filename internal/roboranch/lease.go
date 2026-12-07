@@ -367,6 +367,15 @@ func (s *LeaseStore) orderByLastUsed(devices []DeviceConfig) {
 	})
 }
 
+// preferPhysical moves physical devices ahead of emulators and simulators, keeping the
+// least-recently-used order within each group. A phone brings its own CPU, while every
+// emulator shares the host's, so a checkout that accepts either takes a free phone first.
+func preferPhysical(devices []DeviceConfig) {
+	sort.SliceStable(devices, func(i, j int) bool {
+		return devices[i].Type == DeviceTypePhysical && devices[j].Type != DeviceTypePhysical
+	})
+}
+
 func (s *LeaseStore) staleLeases(now time.Time) []staleLease {
 	entries, err := os.ReadDir(s.locksDir)
 	if err != nil {

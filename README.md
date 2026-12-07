@@ -27,6 +27,7 @@ RoboRanch makes a shared host safe:
 
 - **Exclusive leases.** A job asks for a target by platform, type, and label, and gets one that nobody else holds. When every match is busy, `--wait` queues the job instead of failing it.
 - **Clean handoff.** When the command exits or is killed, RoboRanch runs the target's cleanup policy and releases it. Emulators lose third-party apps, simulators are erased or shut down, and physical devices stay untouched unless you opt in.
+- **Phones first.** When a checkout accepts more than one type (`--type any`), a free physical device is leased before an emulator or simulator: a phone brings its own CPU, while every emulator shares the host's. Within each kind, the least recently used target goes first.
 - **Health checks.** Checkout health-checks each candidate. An unhealthy target is restarted first if RoboRanch can restart it (simulators, and emulators run under launchd or systemd); otherwise it's skipped.
 - **No server.** One JSON file describes the pool, and file locks in a shared state directory handle coordination. Every process on the host that runs `roboranch` uses the same pool.
 

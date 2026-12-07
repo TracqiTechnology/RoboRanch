@@ -151,6 +151,48 @@ func TestCheckoutRotatesTowardLeastRecentlyUsedDevice(t *testing.T) {
 	}
 }
 
+// A phone brings its own CPU; every emulator shares the host's. A checkout that accepts
+// either takes a free phone first, and an emulator only when every matching phone is held.
+func TestCheckoutPrefersAFreePhysicalDeviceOverAnEmulator(t *testing.T) {
+	store, err := newLeaseStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner := &fakeRunner{states: map[string]string{
+		"emulator-5554":  "device",
+		"21041FDEE005Z7": "device",
+		"52211JEKB05247": "device",
+	}}
+	app := &App{runner: runner, stdout: ioDiscard{}, stderr: ioDiscard{}}
+	rt := &runtimeState{
+		config: Config{
+			Version:  1,
+			StateDir: t.TempDir(),
+			// The emulator sorts first by id and has never been used, so only the type
+			// preference can put the phones ahead of it.
+			Devices: []DeviceConfig{
+				{ID: "a-emu-1", Type: DeviceTypeEmulator, Serial: "emulator-5554"},
+				{ID: "raven-01", Type: DeviceTypePhysical, Serial: "21041FDEE005Z7"},
+				{ID: "akita-01", Type: DeviceTypePhysical, Serial: "52211JEKB05247"},
+			},
+		},
+		store:    store,
+		backends: newBackendRegistry(Config{}, runner),
+	}
+	options := checkoutOptions{deviceType: DeviceTypeAny, ttl: time.Minute, holderPID: os.Getpid()}
+	var got []string
+	for i := 0; i < 3; i++ {
+		lease, code, err := app.checkout(context.Background(), rt, options)
+		if err != nil || code != exitOK {
+			t.Fatalf("checkout %d failed: code=%d err=%v", i+1, code, err)
+		}
+		got = append(got, lease.ID)
+	}
+	if got[0] == "a-emu-1" || got[1] == "a-emu-1" || got[2] != "a-emu-1" {
+		t.Fatalf("expected both phones before the emulator, got %v", got)
+	}
+}
+
 func TestIOSBootCapacitySerializesLeasesAndShutdownFreesSlot(t *testing.T) {
 	runner := newSimulatorRunner(map[string]string{"SIM-1": "Shutdown", "SIM-2": "Shutdown"})
 	app, rt := capacityTestApp(t, runner)
