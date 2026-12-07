@@ -974,6 +974,7 @@ func (a *App) tryCheckout(ctx context.Context, rt *runtimeState, options checkou
 		return CheckoutResult{}, exitUsage, fmt.Errorf("no device matches selectors")
 	}
 	rt.store.orderByLastUsed(candidates)
+	preferPhysical(candidates)
 	capacityLocked := false
 	capacityBlocked := false
 	maxBooted := rt.config.iosSimulatorMaxBooted()
