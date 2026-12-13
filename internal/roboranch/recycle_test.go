@@ -2,7 +2,10 @@ package roboranch
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -359,5 +362,66 @@ func TestWarmUpFailureLeavesTheRecycleSuccessful(t *testing.T) {
 	// failing the release over it would strand the lease.
 	if err := backend.recycle(context.Background(), Config{}, device, ioDiscard{}); err != nil {
 		t.Fatalf("a failed warm-up must not fail the recycle: %v", err)
+	}
+}
+
+// MARK: - Recycling holds the device lock
+
+func writeRecycleConfig(t *testing.T, cfg Config) string {
+	t.Helper()
+	cfg.StateDir = t.TempDir()
+	data, err := json.Marshal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "pool.json")
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// recycle checked for a lease and then rebooted the simulator without taking
+// the device's lifecycle lock. A checkout landing in that window saw "simulator
+// is shutdown", leased the device, and ran its own boot against the reboot in
+// progress, handing the holder a device that was still coming up. Every other
+// operation that changes a device (release, repair, gc) holds this lock.
+func TestRecycleHoldsTheDeviceLockWhileRebooting(t *testing.T) {
+	device := DeviceConfig{ID: "sim", Platform: PlatformIOS, Type: DeviceTypeSimulator, Serial: "SIM-1"}
+	path := writeRecycleConfig(t, Config{Devices: []DeviceConfig{device}})
+	cfg, _, err := LoadConfig(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := newLeaseStore(cfg.StateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rebooted, lockedDuringReboot bool
+	runner := runnerFunc(func(_ context.Context, _ string, args ...string) (string, error) {
+		if strings.Join(args, " ") == "simctl shutdown SIM-1" {
+			rebooted = true
+			unlock, claimed, err := store.claimLifecycle(device.ID)
+			if err != nil {
+				t.Error(err)
+			}
+			if claimed {
+				unlock()
+			}
+			lockedDuringReboot = !claimed
+		}
+		return "", nil
+	})
+	app := &App{stdout: ioDiscard{}, stderr: ioDiscard{}, runner: runner, config: path}
+
+	if err := app.cmdRecycle([]string{"--id", "sim"}); err != nil {
+		t.Fatal(err)
+	}
+
+	if !rebooted {
+		t.Fatal("the simulator was never rebooted")
+	}
+	if !lockedDuringReboot {
+		t.Fatal("a checkout could claim the device while recycle was rebooting it")
 	}
 }

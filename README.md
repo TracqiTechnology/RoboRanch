@@ -269,6 +269,8 @@ Top-level fields:
 | `repairTimeout` | `2m` | How long repair and cleanup wait for a virtual target to boot. |
 | `limits.iosSimulators.maxBooted` | unlimited | Host-wide cap on booted iOS simulators, including ones started outside RoboRanch. Checkout waits rather than shutting down someone else's session. |
 | `limits.iosSimulators.prebootedOnly` | false | Lease healthy, already-booted simulators from a fixed pool. Busy jobs wait. Release leaves each simulator running. |
+| `limits.memory.simulator` | off | `maxMB` and `maxProcessMB`: reboot an idle simulator whose footprint, or whose largest process, is over the limit. See [Recycling by memory](#recycling-by-memory). |
+| `limits.memory.emulator` | off | `maxMB`: restart an idle emulator whose footprint is over the limit. |
 
 Per-device fields:
 
@@ -282,6 +284,8 @@ Per-device fields:
 | `cleanup.mode` | `reset`, `shutdown`, or `none`. See [Cleanup policy](#cleanup-policy). The older `cleanup.enabled` boolean still works and maps to `reset` or `none`. |
 | `cleanup.recycleAfter` | iOS simulators: leases served between reboots (default `50`, `0` disables). |
 | `cleanup.warmBundleId` | iOS simulators: app to launch and quit after a recycle so the next job skips first-launch cost. |
+| `cleanup.recycleAboveMB` | Simulators and emulators: overrides `limits.memory` `maxMB` for this device. `0` turns the limit off for it. |
+| `cleanup.recycleAboveProcessMB` | Simulators: overrides `maxProcessMB` for this device. `0` turns it off. |
 | `launchdLabel` | macOS: launchd service that runs this emulator, used for repair. |
 | `systemdUnit` | Linux: systemd user service that runs this emulator, used for repair. |
 | `bootTimeout` | Per-device boot deadline; overrides `repairTimeout`. |
@@ -368,11 +372,40 @@ Step-by-step guides: [macOS Android](docs/quickstart-macos.md), [Linux Android](
 - `shutdown` powers the simulator off and keeps its contents. Use it for on-demand pools with a boot limit.
 - `none` leaves the simulator booted with its apps installed, for prepare-once pools.
 
-CoreSimulator wears out after a few hundred launch cycles on one boot, so simulators reboot without erasing every `recycleAfter` leases (default 50). Run `roboranch recycle --all` between long test batteries to do it by hand; leased simulators are skipped. Failed cleanup keeps the lease for `release` or `gc` to retry.
+CoreSimulator wears out after a few hundred launch cycles on one boot, so simulators reboot without erasing every `recycleAfter` leases (default 50). Run `roboranch recycle --all` between long test batteries to do it by hand; leased simulators are skipped. Memory growth has its own trigger: see [Recycling by memory](#recycling-by-memory). Failed cleanup keeps the lease for `release` or `gc` to retry.
 
 With `prebootedOnly`, checkout verifies that SpringBoard is running. Release and stale-lease cleanup keep the simulator booted, and automatic recycling is disabled. At host startup or during maintenance, `roboranch prepare-pool --label sim-pool --wait 2h` pauses new iOS simulator leases while existing holders finish, then prepares the designated members together. Healthy members keep running. For one device, use `roboranch repair --id ID` to bring an offline member back. Repair and recycle respect the boot cap and require active simulator leases to finish.
 
 **Physical iPhones** are never cleaned. Config validation rejects cleanup on an iOS `device`.
+
+## Recycling by memory
+
+A simulator or emulator that stays booted for days grows, and most of what it grows by is compressed, so `ps` does not show it. One pool simulator's in-simulator `chronod` reached a 466 MB footprint after 4.5 days against a 9 MB resident size. `recycle --over-memory` reboots the idle devices whose footprint is over a limit you set, and does nothing for a device that is leased, locked by another command, or physical.
+
+```sh
+roboranch memory                          # footprint of every simulator and emulator
+roboranch recycle --over-memory --dry-run # measure, and say what would be rebooted
+roboranch recycle --over-memory           # reboot the idle ones over their limit
+```
+
+Limits are off until configured. Set a default per device type, and override it per device next to `cleanup.recycleAfter`:
+
+```json
+{
+  "limits": {
+    "memory": {
+      "simulator": {"maxMB": 20480, "maxProcessMB": 400},
+      "emulator": {"maxMB": 4096}
+    }
+  },
+  "devices": [
+    {"id": "ci-pool-2", "type": "emulator", "serial": "emulator-5556", "launchdLabel": "...",
+     "cleanup": {"recycleAboveMB": 6144}}
+  ]
+}
+```
+
+A simulator is shut down and booted again with its apps intact. An emulator is restarted through its `launchdLabel` or `systemdUnit`, from the same snapshot a repair uses. Run it every 15 minutes from [launchd](templates/launchd/com.roboranch.recycle-memory.plist.tmpl) or a [systemd timer](templates/systemd/roboranch-recycle-memory.timer.tmpl). How footprint is measured, what real hosts hold, and where the suggested limits come from are in [docs/memory-recycling.md](docs/memory-recycling.md).
 
 ## Deployment topologies
 
@@ -408,6 +441,8 @@ roboranch checkout [--platform android|ios|any] [--type emulator|simulator|devic
 roboranch release --id ID [--lease LEASE] [--force]
 roboranch with-lease [checkout selectors] -- CMD [ARGS...]
 roboranch recycle --id ID|--all
+roboranch recycle --over-memory [--id ID] [--dry-run]
+roboranch memory [--id ID] [--json]
 roboranch repair --id ID|--all
 roboranch gc [--verbose]
 ```

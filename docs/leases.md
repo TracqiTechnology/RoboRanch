@@ -18,9 +18,11 @@ token. A missing lease is a failure to verify ownership, not successful release.
 
 ## Locking
 
-Acquisition, preparation, repair, release, and GC serialize per device. GC
+Acquisition, preparation, repair, recycling, release, and GC serialize per device. GC
 rechecks staleness after acquiring that lock so an old scan cannot clean a new
-owner's device. Keep the hidden `.lifecycle` files in the state directory: their
+owner's device. `recycle` holds the lock from its lease check until the device has
+booted, so a checkout cannot lease a device that is mid-reboot; it skips a device
+whose lock is taken and the next run retries. Keep the hidden `.lifecycle` files in the state directory: their
 kernel locks release when the process exits, and the stable files prevent lock
 replacement races. Upgrade every client binary that writes the same state
 directory; older binaries do not participate in these locks.

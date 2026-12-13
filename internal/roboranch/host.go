@@ -10,6 +10,9 @@ import (
 	"time"
 )
 
+// How often restartAndWait asks whether the emulator has booted.
+var restartPollInterval = 3 * time.Second
+
 type HostManager struct {
 	runner CommandRunner
 }
@@ -42,18 +45,29 @@ func (h HostManager) repair(ctx context.Context, cfg Config, adb ADB, device Dev
 		}
 		return nil
 	}
+	return h.restartAndWait(ctx, cfg, adb, device, nil)
+}
+
+// restartAndWait restarts the emulator's service and waits for it to boot. It
+// does not look at health first: repair only gets here for a device that needs
+// it, and a memory recycle gets here for one that is perfectly healthy.
+//
+// A healthy emulator keeps answering adb for a moment after its restart is
+// requested, so `ready`, when set, must also hold before the boot counts. A
+// recycle uses it to see the old process gone and a new one running.
+func (h HostManager) restartAndWait(ctx context.Context, cfg Config, adb ADB, device DeviceConfig, ready func(context.Context) bool) error {
 	if err := h.restart(ctx, device); err != nil {
 		return err
 	}
 	deadline := time.Now().Add(deviceBootTimeout(cfg, device))
 	for time.Now().Before(deadline) {
-		if adb.bootCompleted(ctx, device) || adb.healthy(ctx, device) {
+		if (adb.bootCompleted(ctx, device) || adb.healthy(ctx, device)) && (ready == nil || ready(ctx)) {
 			return nil
 		}
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-time.After(3 * time.Second):
+		case <-time.After(restartPollInterval):
 		}
 	}
 	return fmt.Errorf("%s did not boot before timeout", device.ID)

@@ -5,7 +5,11 @@
   "defaultTTL": "30m",
   "repairTimeout": "2m",
   "limits": {
-    "iosSimulators": {"maxBooted": 1}
+    "iosSimulators": {"maxBooted": 1},
+    "memory": {
+      "simulator": {"maxMB": 20480, "maxProcessMB": 400},
+      "emulator": {"maxMB": 4096}
+    }
   },
   "devices": [
     {
@@ -24,7 +28,8 @@
       "launchdLabel": "com.roboranch.pool-2",
       "systemdUnit": "roboranch-pool-2.service",
       "labels": ["emulator", "api36", "x86_64", "pool-2"],
-      "notes": "AVD restored from a ci-clean snapshot"
+      "cleanup": {"recycleAboveMB": 6144},
+      "notes": "AVD restored from a ci-clean snapshot; restarted above 6 GB instead of the 4 GB default"
     },
     {
       "id": "physical-1",

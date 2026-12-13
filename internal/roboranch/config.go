@@ -90,6 +90,9 @@ func (c *Config) applyDefaultsAndValidate() error {
 	if c.Limits.IOSSimulators.MaxBooted != nil && *c.Limits.IOSSimulators.MaxBooted <= 0 {
 		return errors.New("limits.iosSimulators.maxBooted must be greater than zero when configured")
 	}
+	if err := c.validateMemoryLimits(); err != nil {
+		return err
+	}
 	if len(c.Devices) == 0 {
 		return errors.New("config must define at least one device")
 	}
@@ -110,6 +113,9 @@ func (c *Config) applyDefaultsAndValidate() error {
 		seen[device.ID] = true
 		if device.Serial == "" {
 			return fmt.Errorf("device %q serial is required", device.ID)
+		}
+		if err := device.validateMemoryLimits(); err != nil {
+			return err
 		}
 		if device.Cleanup != nil {
 			if device.Cleanup.Enabled != nil && device.Cleanup.Mode != "" {

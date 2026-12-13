@@ -39,6 +39,7 @@ type deviceBackend interface {
 	repair(context.Context, Config, DeviceConfig) error
 	cleanup(context.Context, Config, DeviceConfig, io.Writer) error
 	recycle(context.Context, Config, DeviceConfig, io.Writer) error
+	memory(context.Context, DeviceConfig) (MemoryUsage, error)
 	repairable(DeviceConfig) bool
 	environment(DeviceConfig) []string
 }
@@ -129,11 +130,45 @@ func (b androidBackend) cleanupOnce(ctx context.Context, cfg Config, device Devi
 	return b.adb.cleanup(cleanupCtx, device, stderr)
 }
 
-// recycle has no meaning for an emulator or a physical Android device: the
-// wear this addresses is CoreSimulator's (tracqi-ios#1154), and an emulator is
-// restored from its snapshot instead.
-func (b androidBackend) recycle(_ context.Context, _ Config, device DeviceConfig, _ io.Writer) error {
-	return fmt.Errorf("%s is not a simulator", device.ID)
+// recycle restarts an emulator from its snapshot, the way repair does: the
+// service's own command line decides what it boots, so the AVD and its clean
+// snapshot are exactly what a repair would bring back, and nothing is wiped.
+// Only an emulator that runs as a launchd or systemd service can be restarted;
+// a physical Android device is never rebooted.
+//
+// Unlike repair this restarts a healthy emulator, so it waits for the old qemu
+// to be replaced by a new one before it trusts adb's answer.
+func (b androidBackend) recycle(ctx context.Context, cfg Config, device DeviceConfig, stderr io.Writer) error {
+	if device.Type != DeviceTypeEmulator {
+		return fmt.Errorf("%s is not an emulator", device.ID)
+	}
+	if device.LaunchdLabel == "" && device.SystemdUnit == "" {
+		return fmt.Errorf("%s has no launchdLabel or systemdUnit to restart it with", device.ID)
+	}
+	probe := newMemoryProbe(b.adb.runner)
+	oldPID, _ := probe.emulatorPID(ctx, device)
+	recycleCtx, cancel := context.WithTimeout(ctx, cfg.repairTimeoutDuration()+deviceBootTimeout(cfg, device))
+	defer cancel()
+	fmt.Fprintf(stderr, "roboranch: recycling %s (%s) — restart from snapshot, no wipe\n", device.ID, device.Serial)
+	err := b.host.restartAndWait(recycleCtx, cfg, b.adb, device, func(ctx context.Context) bool {
+		if oldPID == 0 {
+			return true
+		}
+		current, err := probe.emulatorPID(ctx, device)
+		return err == nil && current != oldPID
+	})
+	if err != nil {
+		return fmt.Errorf("restart emulator %s: %w", device.ID, err)
+	}
+	fmt.Fprintf(stderr, "roboranch: recycle done for %s\n", device.ID)
+	return nil
+}
+
+func (b androidBackend) memory(ctx context.Context, device DeviceConfig) (MemoryUsage, error) {
+	if device.Type != DeviceTypeEmulator {
+		return MemoryUsage{}, fmt.Errorf("%s is not an emulator", device.ID)
+	}
+	return newMemoryProbe(b.adb.runner).emulator(ctx, device)
 }
 
 func (b androidBackend) repairable(device DeviceConfig) bool {
@@ -295,6 +330,13 @@ func (b iosBackend) recycle(ctx context.Context, cfg Config, device DeviceConfig
 	b.warm(recycleCtx, device, stderr)
 	fmt.Fprintf(stderr, "roboranch: recycle done for %s\n", device.ID)
 	return nil
+}
+
+func (b iosBackend) memory(ctx context.Context, device DeviceConfig) (MemoryUsage, error) {
+	if device.Type != DeviceTypeSimulator {
+		return MemoryUsage{}, fmt.Errorf("%s is not a simulator", device.ID)
+	}
+	return newMemoryProbe(b.runner).simulator(ctx, device)
 }
 
 // warm makes a freshly booted simulator useful, not merely booted.
