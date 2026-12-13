@@ -1,0 +1,8 @@
+[Unit]
+Description=RoboRanch: restart idle emulators whose memory footprint is over its limit
+
+[Service]
+Type=oneshot
+# Add Environment=ROBORANCH_CONFIG=/path/to/pool.json for a config outside the default location.
+ExecStart={{ROBORANCH}} recycle --over-memory
+Nice=10

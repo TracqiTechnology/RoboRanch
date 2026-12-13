@@ -100,6 +100,8 @@ func (a *App) execute(args []string) int {
 		err = a.cmdWithLease(commandArgs)
 	case "recycle":
 		err = a.cmdRecycle(commandArgs)
+	case "memory":
+		err = a.cmdMemory(commandArgs)
 	case "prepare-pool":
 		err = a.cmdPreparePool(commandArgs)
 	case "repair":
@@ -154,6 +156,10 @@ Commands:
   release --id ID [--lease LEASE]        Cleanup and release a device
   with-lease [selectors] -- CMD [ARGS...] Run a command with a leased device
   recycle --id ID|--all                  Reboot idle simulators, preserving installed apps
+  recycle --over-memory [--id ID] [--dry-run]
+                                         Reboot idle simulators and restart idle emulators
+                                         whose memory footprint is over its limit
+  memory [--id ID] [--json]              Show each virtual device's memory footprint
   prepare-pool --label LABEL [--wait 2h] Drain simulator leases and prepare fixed pool members
   repair --id ID|--all                   Restart unhealthy virtual devices
   gc [--verbose]                         Reap stale or expired leases
@@ -580,66 +586,6 @@ func signalProcessGroup(pid int, sig syscall.Signal) {
 	_ = syscall.Kill(pid, sig)
 }
 
-// cmdRecycle reboots pool simulators without erasing them — the hygiene a
-// prepare-once pool cannot get from cleanup, for running between long batteries
-// by hand (tracqi-ios#1154).
-func (a *App) cmdRecycle(args []string) error {
-	fs := newFlagSet("recycle", a.stderr)
-	id := fs.String("id", "", "device id")
-	all := fs.Bool("all", false, "recycle every idle simulator")
-	if err := fs.Parse(args); err != nil {
-		return commandError{code: exitUsage, err: err}
-	}
-	if *id == "" && !*all {
-		return commandError{code: exitUsage, err: fmt.Errorf("recycle requires --id or --all")}
-	}
-	rt, err := a.load()
-	if err != nil {
-		return err
-	}
-	if *id != "" {
-		device, ok := findDevice(rt.config.Devices, *id)
-		if !ok {
-			return commandError{code: exitUsage, err: fmt.Errorf("unknown device id %q", *id)}
-		}
-		if device.Type != DeviceTypeSimulator {
-			return commandError{code: exitUsage, err: fmt.Errorf("%s is not a simulator", device.ID)}
-		}
-	}
-	recycled, skipped, failed := 0, 0, 0
-	for _, device := range rt.config.Devices {
-		if device.Type != DeviceTypeSimulator {
-			continue
-		}
-		if *id != "" && device.ID != *id {
-			continue
-		}
-		// A leased simulator is mid-test; rebooting it is the failure this
-		// command exists to prevent, not the fix.
-		if rt.store.locked(device.ID) {
-			if stale, _ := rt.store.stale(device.ID, time.Now()); !stale {
-				skipped++
-				fmt.Fprintf(a.stderr, "roboranch: recycle: %s skipped; active lease\n", device.ID)
-				continue
-			}
-		}
-		if err := rt.simulatorMaintenance(device, func() error {
-			return rt.backends.forDevice(device).recycle(context.Background(), rt.config, device, a.stderr)
-		}); err != nil {
-			failed++
-			fmt.Fprintf(a.stderr, "roboranch: recycle: %s failed: %s\n", device.ID, err)
-			continue
-		}
-		rt.store.resetCycles(device.ID)
-		recycled++
-	}
-	fmt.Fprintf(a.stderr, "roboranch: recycle done: recycled=%d skipped=%d failed=%d\n", recycled, skipped, failed)
-	if failed > 0 {
-		return commandError{code: exitUnhealthy, err: fmt.Errorf("recycle failed for %d simulator(s)", failed)}
-	}
-	return nil
-}
-
 // A simulator boot can interrupt XCTest on another device on this host.
 // Explicit maintenance of the fixed pool needs a quiet window. Checkout
 // takes the same capacity lock, so no new simulator lease can race the check.
@@ -653,11 +599,11 @@ func (rt *runtimeState) simulatorMaintenance(device DeviceConfig, action func() 
 		return err
 	}
 	if !claimed {
-		return fmt.Errorf("iOS pool operation in progress")
+		return deferredError{"iOS pool operation in progress"}
 	}
 	defer rt.store.clearOperation(lock)
 	if member := rt.leasedSimulator(); member != "" {
-		return fmt.Errorf("iOS simulator %s has a lease; maintenance must wait", member)
+		return deferredError{fmt.Sprintf("iOS simulator %s has a lease; maintenance must wait", member)}
 	}
 	return rt.maintainIdleSimulator(context.Background(), device, action)
 }
@@ -679,7 +625,7 @@ func (rt *runtimeState) maintainIdleSimulator(ctx context.Context, device Device
 			return err
 		}
 		if len(booted) >= limit && !slices.ContainsFunc(booted, func(sim simctlDevice) bool { return sim.UDID == device.Serial }) {
-			return fmt.Errorf("iOS simulator boot capacity is occupied")
+			return deferredError{"iOS simulator boot capacity is occupied"}
 		}
 	}
 	if err := action(); err != nil {

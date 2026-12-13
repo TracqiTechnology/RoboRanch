@@ -45,6 +45,15 @@ type Config struct {
 
 type LimitsConfig struct {
 	IOSSimulators IOSSimulatorLimits `json:"iosSimulators,omitempty"`
+	Memory        MemoryLimits       `json:"memory,omitempty"`
+}
+
+// MemoryLimits are the per-type defaults for `recycle --over-memory`. Unset
+// turns the limit off, so a pool that configures nothing is never recycled
+// for memory. A device overrides them with cleanup.recycleAboveMB.
+type MemoryLimits struct {
+	Simulator MemoryLimit `json:"simulator,omitempty"`
+	Emulator  MemoryLimit `json:"emulator,omitempty"`
 }
 
 type IOSSimulatorLimits struct {
@@ -102,6 +111,16 @@ type CleanupConfig struct {
 	// (tracqi-ios#1154). Unset falls back to a generic warm-up that needs no
 	// app.
 	WarmBundleID string `json:"warmBundleId,omitempty"`
+
+	// RecycleAboveMB reboots this device when it is idle and its footprint
+	// (MB = 1,048,576 bytes) is over the limit. Overrides limits.memory for the
+	// device; 0 turns the limit off for it, unset inherits the type's.
+	// `recycle --over-memory` applies it; nothing else does.
+	RecycleAboveMB *int `json:"recycleAboveMB,omitempty"`
+
+	// RecycleAboveProcessMB is the same for the largest single process, which
+	// catches one leaking daemon that the total hides. Simulators only.
+	RecycleAboveProcessMB *int `json:"recycleAboveProcessMB,omitempty"`
 }
 
 type CleanupMode string

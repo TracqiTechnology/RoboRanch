@@ -1,6 +1,7 @@
 package roboranch
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -176,5 +177,16 @@ func TestConfigRejectsInvalidPlatformTypeCombinations(t *testing.T) {
 				t.Fatalf("expected error containing %q, got %v", test.match, err)
 			}
 		})
+	}
+}
+
+// The example is what the docs point people at; it has to load.
+func TestExampleConfigLoads(t *testing.T) {
+	cfg, _, err := LoadConfig(filepath.Join("..", "..", "examples", "pool.example.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.memoryLimitFor(DeviceConfig{Type: DeviceTypeSimulator}).enabled() || !cfg.memoryLimitFor(DeviceConfig{Type: DeviceTypeEmulator}).enabled() {
+		t.Fatal("the example should show the suggested memory limits")
 	}
 }
