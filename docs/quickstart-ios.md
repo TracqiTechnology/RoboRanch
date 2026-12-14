@@ -138,7 +138,7 @@ jobs:
   ios-tests:
     runs-on: [self-hosted, macOS, ios]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Check RoboRanch
         run: roboranch doctor
       - name: Run tests
