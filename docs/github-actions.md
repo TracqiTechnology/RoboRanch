@@ -29,7 +29,7 @@ jobs:
   connected-tests:
     runs-on: [self-hosted, android]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Check RoboRanch
         run: roboranch list
       - name: Run connected tests
@@ -51,7 +51,7 @@ jobs:
   ios-tests:
     runs-on: [self-hosted, macOS, ios]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Check RoboRanch
         run: roboranch doctor
       - name: Run tests

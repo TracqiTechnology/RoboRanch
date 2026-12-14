@@ -129,7 +129,7 @@ jobs:
   android-tests:
     runs-on: [self-hosted, android]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: |
           roboranch with-lease --type emulator --label api36 --wait 20m -- \
             ./gradlew connectedDebugAndroidTest
@@ -137,7 +137,7 @@ jobs:
   ios-tests:
     runs-on: [self-hosted, ios]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: |
           roboranch with-lease --platform ios --type simulator --label ios26 --wait 20m -- \
             sh -c 'xcodebuild test -scheme MyApp -destination "$ROBORANCH_XCODE_DESTINATION"'
