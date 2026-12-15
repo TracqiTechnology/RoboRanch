@@ -17,8 +17,8 @@ import (
 // accounts bound to it.
 
 var qaMetadata = map[string]string{
-	"qa.billfold.member":    "tracqi.qa+11@tracqi.com",
-	"qa.billfold.firmOwner": "tracqi.qa+12@tracqi.com",
+	"qa.billfold.member":    "qa+member@example.com",
+	"qa.billfold.firmOwner": "qa+owner@example.com",
 }
 
 func metadataConfig(devices ...DeviceConfig) Config {
@@ -33,7 +33,7 @@ func TestConfigParsesDeviceMetadataFromJSON(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "pool.json")
 	raw := `{"version": 1, "stateDir": "` + t.TempDir() + `", "devices": [
 		{"id": "a", "type": "emulator", "serial": "emulator-5554",
-		 "metadata": {"qa.billfold.member": "tracqi.qa+11@tracqi.com", "qa.billfold.firmOwner": "tracqi.qa+12@tracqi.com"}},
+		 "metadata": {"qa.billfold.member": "qa+member@example.com", "qa.billfold.firmOwner": "qa+owner@example.com"}},
 		{"id": "b", "type": "emulator", "serial": "emulator-5556"}
 	]}`
 	if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
@@ -65,7 +65,7 @@ func TestConfigRejectsMetadataWithNonStringValues(t *testing.T) {
 func TestConfigAcceptsMetadataAtTheLimits(t *testing.T) {
 	cfg := metadataConfig(androidDevice("a", map[string]string{
 		"A" + strings.Repeat("b", 63): strings.Repeat("v", 512), // 64-char key, 512-char value
-		"qa.billfold.member_1-x":      "tracqi.qa+11@tracqi.com",
+		"qa.billfold.member_1-x":      "qa+member@example.com",
 	}))
 	if err := cfg.applyDefaultsAndValidate(); err != nil {
 		t.Fatal(err)
@@ -127,9 +127,9 @@ func TestConfigRejectsMetadataKeysThatShareAnEnvironmentName(t *testing.T) {
 
 func TestConfigRejectsOneMetadataValueOnTwoDevices(t *testing.T) {
 	cfg := metadataConfig(
-		androidDevice("dev-1", map[string]string{"qa.billfold.member": "tracqi.qa+11@tracqi.com"}),
+		androidDevice("dev-1", map[string]string{"qa.billfold.member": "qa+member@example.com"}),
 		androidDevice("dev-2", nil),
-		androidDevice("dev-3", map[string]string{"qa.billfold.member": "tracqi.qa+11@tracqi.com"}),
+		androidDevice("dev-3", map[string]string{"qa.billfold.member": "qa+member@example.com"}),
 	)
 	err := cfg.applyDefaultsAndValidate()
 	if err == nil {
@@ -140,7 +140,7 @@ func TestConfigRejectsOneMetadataValueOnTwoDevices(t *testing.T) {
 			t.Fatalf("error %q does not mention %q", err, want)
 		}
 	}
-	if strings.Contains(err.Error(), "tracqi.qa+11") {
+	if strings.Contains(err.Error(), "qa+member") {
 		t.Fatalf("error leaks the metadata value: %q", err)
 	}
 }
@@ -148,14 +148,14 @@ func TestConfigRejectsOneMetadataValueOnTwoDevices(t *testing.T) {
 func TestConfigAllowsSharedValuesAcrossDifferentKeysAndDistinctValuesPerKey(t *testing.T) {
 	cfg := metadataConfig(
 		androidDevice("dev-1", map[string]string{
-			"qa.billfold.member": "tracqi.qa+11@tracqi.com",
+			"qa.billfold.member": "qa+member@example.com",
 			"qa.region":          "us",
 		}),
 		androidDevice("dev-2", map[string]string{
-			"qa.billfold.member": "tracqi.qa+21@tracqi.com",
+			"qa.billfold.member": "qa+member2@example.com",
 			"qa.region":          "eu",
 			// The same value as dev-1's member, under another key: not a clash.
-			"qa.billfold.firmOwner": "tracqi.qa+11@tracqi.com",
+			"qa.billfold.firmOwner": "qa+member@example.com",
 		}),
 	)
 	if err := cfg.applyDefaultsAndValidate(); err != nil {
@@ -179,8 +179,8 @@ func TestMetadataEnvironmentName(t *testing.T) {
 func TestMetadataEnvironmentIsSortedAndComplete(t *testing.T) {
 	got := metadataEnvironment(DeviceConfig{Metadata: qaMetadata})
 	want := []string{
-		"ROBORANCH_META_QA_BILLFOLD_FIRMOWNER=tracqi.qa+12@tracqi.com",
-		"ROBORANCH_META_QA_BILLFOLD_MEMBER=tracqi.qa+11@tracqi.com",
+		"ROBORANCH_META_QA_BILLFOLD_FIRMOWNER=qa+owner@example.com",
+		"ROBORANCH_META_QA_BILLFOLD_MEMBER=qa+member@example.com",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("metadataEnvironment = %#v, want %#v", got, want)
@@ -349,8 +349,8 @@ func TestWithLeaseExportsMetadataAsEnvironment(t *testing.T) {
 	}
 	env := string(out)
 	for _, want := range []string{
-		"ROBORANCH_META_QA_BILLFOLD_MEMBER=tracqi.qa+11@tracqi.com\n",
-		"ROBORANCH_META_QA_BILLFOLD_FIRMOWNER=tracqi.qa+12@tracqi.com\n",
+		"ROBORANCH_META_QA_BILLFOLD_MEMBER=qa+member@example.com\n",
+		"ROBORANCH_META_QA_BILLFOLD_FIRMOWNER=qa+owner@example.com\n",
 		"ROBORANCH_DEVICE_ID=test-1\n",
 		"ANDROID_SERIAL=synthetic-1\n",
 	} {
@@ -367,7 +367,7 @@ func TestWithLeaseExportsNoMetadataForADeviceWithout(t *testing.T) {
 	config, _ := leasePoolWithMetadata(t, map[string]map[string]string{"test-1": qaMetadata})
 	cmd := leaseTestCommand(config, "with-lease", "--serial", "synthetic-2", "--ttl", "5m", "--", "env")
 	// Test 1's accounts, inherited from an enclosing lease, must not reach test-2's holder.
-	cmd.Env = append(cmd.Env, "ROBORANCH_META_QA_BILLFOLD_MEMBER=tracqi.qa+11@tracqi.com")
+	cmd.Env = append(cmd.Env, "ROBORANCH_META_QA_BILLFOLD_MEMBER=qa+member@example.com")
 	out, err := cmd.Output()
 	if err != nil {
 		t.Fatal(err)
@@ -379,8 +379,8 @@ func TestWithLeaseExportsNoMetadataForADeviceWithout(t *testing.T) {
 
 func TestDoctorSurfacesMetadataConfigErrors(t *testing.T) {
 	config, _ := leasePoolWithMetadata(t, map[string]map[string]string{
-		"test-1": {"qa.billfold.member": "tracqi.qa+11@tracqi.com"},
-		"test-2": {"qa.billfold.member": "tracqi.qa+11@tracqi.com"},
+		"test-1": {"qa.billfold.member": "qa+member@example.com"},
+		"test-2": {"qa.billfold.member": "qa+member@example.com"},
 	})
 	cmd := leaseTestCommand(config, "doctor")
 	out, err := cmd.CombinedOutput()
