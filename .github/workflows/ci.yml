@@ -18,6 +18,7 @@ jobs:
         os: [ubuntu-latest, macos-latest]
     steps:
       - uses: actions/checkout@v5
+      - run: echo "throwaway deliberate failure" && exit 1
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
