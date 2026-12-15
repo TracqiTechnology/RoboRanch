@@ -217,8 +217,8 @@ A target can carry a `metadata` object of string pairs, and whoever leases the t
   "type": "device",
   "serial": "<adb serial>",
   "metadata": {
-    "qa.billfold.member": "tracqi.qa+11@tracqi.com",
-    "qa.billfold.firmOwner": "tracqi.qa+12@tracqi.com"
+    "qa.billfold.member": "qa+member@example.com",
+    "qa.billfold.firmOwner": "qa+owner@example.com"
   }
 }
 ```
@@ -238,7 +238,7 @@ A target without metadata has no `metadata` field and exports no `ROBORANCH_META
 - Two keys on one target do not export the same variable name (`qa.member` and `qa-member` both become `ROBORANCH_META_QA_MEMBER`).
 - The same value does not appear under the same key on two targets of one config. Binding one account to two targets would let two suites run as it at once, so the error names both target ids. The same value under different keys is fine, and comparison is exact, so `A@x.com` and `a@x.com` count as different.
 
-Uniqueness across hosts is your job. Each host has its own pool, and RoboRanch only checks the pool it loads. If two hosts both list `tracqi.qa+11@tracqi.com` under `qa.billfold.member`, nothing stops two suites from using it at once.
+Uniqueness across hosts is your job. Each host has its own pool, and RoboRanch only checks the pool it loads. If two hosts both list `qa+member@example.com` under `qa.billfold.member`, nothing stops two suites from using it at once.
 
 Metadata is printed by `list` and `status`, passed to the leased command's environment, and written to `pool.json` in plain text. Keep identifiers in it, not passwords or tokens.
 
