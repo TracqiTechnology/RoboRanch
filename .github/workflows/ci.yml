@@ -5,6 +5,9 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   test:
     name: Test (${{ matrix.os }})
@@ -47,3 +50,17 @@ jobs:
           cache: true
       - run: mkdir -p dist
       - run: GOOS=${{ matrix.goos }} GOARCH=${{ matrix.goarch }} go build -o dist/roboranch-${{ matrix.goos }}-${{ matrix.goarch }} ./cmd/roboranch
+
+  # One stable check name for branch protection, whatever the jobs above are.
+  ci-ok:
+    name: ci-ok
+    if: always()
+    needs: [test, build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every job to succeed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          echo "$NEEDS" | jq -e 'all(.[]; .result == "success")' > /dev/null
