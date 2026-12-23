@@ -17,7 +17,7 @@ this file before they plan, implement or review.
 | Design handoffs and parity references | none | |
 | Testing guide | none | No testing guide. Tests sit beside the code in `internal/roboranch/*_test.go` and drive a `fakeRunner` (`lease_test.go`) in place of `adb`, `xcrun` and `ps`, so no device is touched |
 | Fast loop (build or typecheck, targeted tests, lint) | `go vet ./... && go test ./...` | About 6 s; passes on `main`. One test: `go test ./internal/roboranch -run <TestName>`. No linter beyond `go vet` is configured |
-| Full gate | `go test ./... && go vet ./... && GOOS=linux GOARCH=arm64 go build -o /dev/null ./cmd/roboranch` | What [ci.yml](../.github/workflows/ci.yml) runs: test and vet on ubuntu and macOS, then a cross-build of `darwin` and `linux` for `amd64` and `arm64`. All four builds pass locally |
+| Full gate | `go test ./... && go vet ./... && GOOS=linux GOARCH=arm64 go build -o /dev/null ./cmd/roboranch` | [ci.yml](../.github/workflows/ci.yml) runs, on ubuntu and macOS, the tests a change needs ([Skyhook](https://github.com/TracqiTechnology/Skyhook) `skyhook affected`, which also runs locally); on a pull request it also runs `go vet ./...` and cross-builds `darwin` and `linux` for `amd64` and `arm64`. All four builds pass locally |
 | Architecture and fitness checks | none | |
 | Mutation tool | none | |
 | Bug-fix revert check | Revert the production change in a throwaway worktree | The new test must fail: `go test ./internal/roboranch -run <TestName>` |
