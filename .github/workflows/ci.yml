@@ -12,24 +12,35 @@ jobs:
   test:
     name: Test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      actions: read # to find the tests an earlier run of this pull request passed
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0 # `affected` compares with the base
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
-      - run: |
-          go test ./...
-          go vet ./...
+      # The tests that reach the change, as `skyhook affected` works them out, less what an earlier
+      # run of this pull request already passed on the same code. Any doubt runs them all.
+      - uses: TracqiTechnology/Skyhook/affected@v0
+        with:
+          tools: go
+      - if: github.event_name == 'pull_request'
+        run: go vet ./...
 
   build:
     name: Build release targets
     runs-on: ubuntu-latest
     needs: test
+    # The pull request proves that every target builds; a release builds its own.
+    if: github.event_name == 'pull_request'
     strategy:
       fail-fast: false
       matrix:
@@ -61,6 +72,9 @@ jobs:
       - name: Require every job to succeed
         env:
           NEEDS: ${{ toJSON(needs) }}
+          EVENT: ${{ github.event_name }}
         run: |
           echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
-          echo "$NEEDS" | jq -e 'all(.[]; .result == "success")' > /dev/null
+          # `build` is skipped on a push on purpose; anywhere else a skip is a failure.
+          echo "$NEEDS" | jq -e --arg event "$EVENT" 'to_entries | all(.value.result == "success"
+            or ($event == "push" and .key == "build" and .value.result == "skipped"))' > /dev/null
