@@ -64,7 +64,7 @@ Run `roboranch init` (it prints the path it wrote, `~/Library/Application Suppor
 }
 ```
 
-For a fixed CI pool, set `prebootedOnly: true` alongside `maxBooted` and use `cleanup.mode: "none"` on each iOS simulator. Bring the designated devices up during maintenance, then confirm they are healthy with `roboranch list`. Jobs take leases on those running devices. When a device goes offline it stays out of service until maintenance.
+For a fixed CI pool, set `prebootedOnly: true` alongside `maxBooted` and use `cleanup.mode: "none"` on each iOS simulator, or `"trim"` to also clear the system caches that fill its disk. Bring the designated devices up during maintenance, then confirm they are healthy with `roboranch list`. Jobs take leases on those running devices. When a device goes offline it stays out of service until maintenance.
 
 The limit counts every booted iOS simulator returned by `simctl`, including a manual developer session. RoboRanch waits for that session to end; it never shuts down a simulator it does not lease. Omit `limits.iosSimulators.maxBooted` for legacy unlimited behavior. Use `cleanup.mode: "reset"` only when erase-and-warm-boot isolation is required and no boot limit is configured.
 

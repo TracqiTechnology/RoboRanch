@@ -129,6 +129,10 @@ const (
 	CleanupNone     CleanupMode = "none"
 	CleanupReset    CleanupMode = "reset"
 	CleanupShutdown CleanupMode = "shutdown"
+	// CleanupTrim leaves a simulator booted with its apps, like none, and deletes
+	// the system caches that would otherwise grow without bound: the symbol cache
+	// on release once it is large, the poster store before a boot.
+	CleanupTrim CleanupMode = "trim"
 )
 
 func (d DeviceConfig) cleanupMode() CleanupMode {

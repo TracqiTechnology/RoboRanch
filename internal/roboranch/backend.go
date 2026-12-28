@@ -202,6 +202,10 @@ func (b iosBackend) health(ctx context.Context, device DeviceConfig) deviceHealt
 	return b.physicalHealth(ctx, device)
 }
 
+// simulatorShutdownReason is what simulatorHealth says of a device that simctl
+// lists as Shutdown.
+const simulatorShutdownReason = "simulator is shutdown"
+
 func (b iosBackend) simulatorHealth(ctx context.Context, device DeviceConfig) deviceHealth {
 	listing, err := b.simulatorList(ctx)
 	if err != nil {
@@ -269,6 +273,7 @@ func (b iosBackend) repair(ctx context.Context, cfg Config, device DeviceConfig)
 	}
 	bootCtx, cancel := context.WithTimeout(ctx, deviceBootTimeout(cfg, device))
 	defer cancel()
+	b.trimBeforeBoot(bootCtx, device, os.Stderr)
 	if _, err := b.runner.Run(bootCtx, "xcrun", "simctl", "bootstatus", device.Serial, "-b"); err != nil {
 		return fmt.Errorf("boot simulator %s: %w", device.ID, err)
 	}
@@ -285,6 +290,10 @@ func (b iosBackend) cleanup(ctx context.Context, cfg Config, device DeviceConfig
 	}
 	cleanupCtx, cancel := context.WithTimeout(ctx, deviceBootTimeout(cfg, device))
 	defer cancel()
+	if mode == CleanupTrim {
+		b.trim(cleanupCtx, device, stderr)
+		return nil
+	}
 	fmt.Fprintf(stderr, "roboranch: cleaning up %s (%s)\n", device.ID, device.Serial)
 	if err := b.shutdownSimulator(cleanupCtx, device); err != nil {
 		return err
@@ -303,10 +312,91 @@ func (b iosBackend) cleanup(ctx context.Context, cfg Config, device DeviceConfig
 	return nil
 }
 
+const (
+	// coresymbolicationd keeps the symbols of every binary a simulator has run in
+	// one file, and nothing removes the old ones: CI runs fresh binaries every
+	// time, and the file grew by about 3 GB a day on a busy pool device.
+	simulatorSymbolCache = "Library/Caches/com.apple.coresymbolicationd"
+	// PosterBoard adds a full set of lock-screen posters, about 160 MB, at every
+	// boot and leaves the sets of earlier boots behind.
+	simulatorPosterStore = "Library/Application Support/PRBPosterExtensionDataStore"
+
+	// The next run has to rebuild the symbols it needs, so a cache smaller than
+	// this is left alone.
+	simulatorSymbolCacheMaxBytes = 4 << 30
+)
+
+// trim deletes a running simulator's symbol cache once it is large. The device
+// stays booted with its apps installed. The daemon has the file mapped, so it is
+// stopped first: launchd starts it again when something needs symbols. Best
+// effort, because failing a release over a cache would strand the lease.
+func (b iosBackend) trim(ctx context.Context, device DeviceConfig, stderr io.Writer) {
+	cache, err := simulatorDataPath(device.Serial, simulatorSymbolCache)
+	if err != nil {
+		fmt.Fprintf(stderr, "roboranch: trim: %s: %s\n", device.ID, err)
+		return
+	}
+	size := directorySize(cache)
+	if size < simulatorSymbolCacheMaxBytes {
+		return
+	}
+	// Fails when the daemon is not running, which is as good.
+	_, _ = b.runner.Run(ctx, "xcrun", "simctl", "spawn", device.Serial, "launchctl", "kill", "SIGKILL", "user/foreground/com.apple.coresymbolicationd")
+	if err := os.RemoveAll(cache); err != nil {
+		fmt.Fprintf(stderr, "roboranch: trim: %s symbol cache: %s\n", device.ID, err)
+		return
+	}
+	fmt.Fprintf(stderr, "roboranch: trim: %s symbol cache removed (%d MB)\n", device.ID, size>>20)
+}
+
+// trimBeforeBoot deletes the poster store of a simulator in trim mode that is
+// about to boot. SpringBoard and PosterBoard hold a database in it open while the
+// simulator runs, so it is only deleted from one that simctl reports as shut down.
+func (b iosBackend) trimBeforeBoot(ctx context.Context, device DeviceConfig, stderr io.Writer) {
+	if device.cleanupMode() != CleanupTrim || b.simulatorHealth(ctx, device).reason != simulatorShutdownReason {
+		return
+	}
+	store, err := simulatorDataPath(device.Serial, simulatorPosterStore)
+	if err == nil {
+		err = os.RemoveAll(store)
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "roboranch: trim: %s poster store: %s\n", device.ID, err)
+	}
+}
+
+// directorySize adds up the files under dir. What it can't read counts as empty.
+func directorySize(dir string) int64 {
+	var total int64
+	_ = filepath.WalkDir(dir, func(_ string, entry os.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return nil
+		}
+		if info, err := entry.Info(); err == nil {
+			total += info.Size()
+		}
+		return nil
+	})
+	return total
+}
+
+// simulatorDataPath is a path inside a simulator's data directory, which
+// CoreSimulator keeps under the user's home by UDID.
+func simulatorDataPath(serial, relative string) (string, error) {
+	if serial == "" || serial != filepath.Base(serial) || strings.HasPrefix(serial, ".") {
+		return "", fmt.Errorf("invalid simulator UDID %q", serial)
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, "Library", "Developer", "CoreSimulator", "Devices", serial, "data", relative), nil
+}
+
 func (b iosBackend) shutdownSimulator(ctx context.Context, device DeviceConfig) error {
 	if _, err := b.runner.Run(ctx, "xcrun", "simctl", "shutdown", device.Serial); err == nil {
 		return nil
-	} else if health := b.simulatorHealth(ctx, device); health.reason == "simulator is shutdown" {
+	} else if health := b.simulatorHealth(ctx, device); health.reason == simulatorShutdownReason {
 		return nil
 	} else {
 		return fmt.Errorf("shutdown simulator %s: %w", device.ID, err)
@@ -324,6 +414,7 @@ func (b iosBackend) recycle(ctx context.Context, cfg Config, device DeviceConfig
 	defer cancel()
 	fmt.Fprintf(stderr, "roboranch: recycling %s (%s) — reboot, no erase\n", device.ID, device.Serial)
 	_, _ = b.runner.Run(recycleCtx, "xcrun", "simctl", "shutdown", device.Serial)
+	b.trimBeforeBoot(recycleCtx, device, stderr)
 	if _, err := b.runner.Run(recycleCtx, "xcrun", "simctl", "bootstatus", device.Serial, "-b"); err != nil {
 		return fmt.Errorf("boot simulator %s: %w", device.ID, err)
 	}

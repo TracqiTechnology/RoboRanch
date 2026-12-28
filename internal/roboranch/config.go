@@ -123,12 +123,12 @@ func (c *Config) applyDefaultsAndValidate() error {
 			}
 			switch mode := device.cleanupMode(); mode {
 			case CleanupNone, CleanupReset:
-			case CleanupShutdown:
+			case CleanupShutdown, CleanupTrim:
 				if device.Platform != PlatformIOS || device.Type != DeviceTypeSimulator {
-					return fmt.Errorf("device %q cleanup mode shutdown is only supported for iOS simulators", device.ID)
+					return fmt.Errorf("device %q cleanup mode %s is only supported for iOS simulators", device.ID, mode)
 				}
 			default:
-				return fmt.Errorf("device %q cleanup mode must be none, reset, or shutdown", device.ID)
+				return fmt.Errorf("device %q cleanup mode must be none, reset, shutdown, or trim", device.ID)
 			}
 		}
 		switch device.Platform {
@@ -150,8 +150,8 @@ func (c *Config) applyDefaultsAndValidate() error {
 			if device.Type == DeviceTypeSimulator {
 				limits := c.Limits.IOSSimulators
 				if limits.PrebootedOnly {
-					if device.cleanupMode() != CleanupNone {
-						return fmt.Errorf("device %q must use cleanup mode none in a prebooted pool", device.ID)
+					if m := device.cleanupMode(); m != CleanupNone && m != CleanupTrim {
+						return fmt.Errorf("device %q must use cleanup mode none or trim in a prebooted pool", device.ID)
 					}
 				} else if limits.MaxBooted != nil && device.cleanupMode() != CleanupShutdown {
 					return fmt.Errorf("device %q must use cleanup mode shutdown when limits.iosSimulators.maxBooted is configured", device.ID)

@@ -281,7 +281,7 @@ Per-device fields:
 | `type` | `emulator` or `device` for Android; `simulator` or `device` for iOS. |
 | `serial` | ADB serial for Android, UDID for iOS. |
 | `labels` | Selectors jobs use with `--label`, such as `api36`, `pixel`, or `physical`. |
-| `cleanup.mode` | `reset`, `shutdown`, or `none`. See [Cleanup policy](#cleanup-policy). The older `cleanup.enabled` boolean still works and maps to `reset` or `none`. |
+| `cleanup.mode` | `reset`, `shutdown`, `trim`, or `none`. See [Cleanup policy](#cleanup-policy). The older `cleanup.enabled` boolean still works and maps to `reset` or `none`. |
 | `cleanup.recycleAfter` | iOS simulators: leases served between reboots (default `50`, `0` disables). |
 | `cleanup.warmBundleId` | iOS simulators: app to launch and quit after a recycle so the next job skips first-launch cost. |
 | `cleanup.recycleAboveMB` | Simulators and emulators: overrides `limits.memory` `maxMB` for this device. `0` turns the limit off for it. |
@@ -291,7 +291,7 @@ Per-device fields:
 | `bootTimeout` | Per-device boot deadline; overrides `repairTimeout`. |
 | `notes` | Free text for humans. |
 
-Validation rules worth knowing: on-demand pools with a boot limit use `cleanup.mode: "shutdown"` on every iOS simulator. Fixed pools use `cleanup.mode: "none"`, `shutdown` applies only to iOS simulators, and physical iPhones support only `none`.
+Validation rules worth knowing: on-demand pools with a boot limit use `cleanup.mode: "shutdown"` on every iOS simulator. Fixed pools use `cleanup.mode: "none"` or `"trim"`, `shutdown` and `trim` apply only to iOS simulators, and physical iPhones support only `none`.
 
 ## Keeping emulators warm
 
@@ -371,6 +371,7 @@ Step-by-step guides: [macOS Android](docs/quickstart-macos.md), [Linux Android](
 - `reset` (default) shuts down, erases, boots, and waits for boot completion.
 - `shutdown` powers the simulator off and keeps its contents. Use it for on-demand pools with a boot limit.
 - `none` leaves the simulator booted with its apps installed, for prepare-once pools.
+- `trim` is `none` plus disk cleanup, for simulators that are never erased. A release deletes the simulator's symbol cache (`com.apple.coresymbolicationd`) once it holds 4 GB. `recycle`, `repair` and `prepare-pool` delete its lock-screen poster store, which gains about 160 MB at every boot, while the simulator is shut down. iOS rebuilds both.
 
 CoreSimulator wears out after a few hundred launch cycles on one boot, so simulators reboot without erasing every `recycleAfter` leases (default 50). Run `roboranch recycle --all` between long test batteries to do it by hand; leased simulators are skipped. Memory growth has its own trigger: see [Recycling by memory](#recycling-by-memory). Failed cleanup keeps the lease for `release` or `gc` to retry.
 
