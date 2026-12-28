@@ -129,6 +129,12 @@ const (
 	CleanupNone     CleanupMode = "none"
 	CleanupReset    CleanupMode = "reset"
 	CleanupShutdown CleanupMode = "shutdown"
+	// CleanupTrim reclaims disk from a worn simulator by deleting known
+	// regenerable OS caches, leaving the device booted and its installed app
+	// intact. It suits a prebooted pool: unlike reset it needs no erase or cold
+	// boot, and unlike none it stops symbolication and poster caches from
+	// growing without bound across leases.
+	CleanupTrim CleanupMode = "trim"
 )
 
 func (d DeviceConfig) cleanupMode() CleanupMode {

@@ -74,6 +74,47 @@ func TestConfigAcceptsIOSBootLimitWithShutdownCleanup(t *testing.T) {
 	}
 }
 
+func TestConfigAcceptsTrimCleanupInPrebootedPool(t *testing.T) {
+	maxBooted := 4
+	cfg := Config{
+		Version: 1,
+		Limits: LimitsConfig{IOSSimulators: IOSSimulatorLimits{
+			MaxBooted:     &maxBooted,
+			PrebootedOnly: true,
+		}},
+		Devices: []DeviceConfig{{
+			ID:       "sim-1",
+			Platform: PlatformIOS,
+			Type:     DeviceTypeSimulator,
+			Serial:   "SIM-UDID",
+			Cleanup:  &CleanupConfig{Mode: string(CleanupTrim)},
+		}},
+	}
+	if err := cfg.applyDefaultsAndValidate(); err != nil {
+		t.Fatalf("trim keeps the device booted, so a prebooted pool must accept it: %v", err)
+	}
+	if cfg.Devices[0].cleanupMode() != CleanupTrim {
+		t.Fatalf("expected trim cleanup, got %q", cfg.Devices[0].cleanupMode())
+	}
+}
+
+func TestConfigRejectsTrimCleanupForNonSimulator(t *testing.T) {
+	cfg := Config{
+		Version: 1,
+		Devices: []DeviceConfig{{
+			ID:       "emu-1",
+			Platform: PlatformAndroid,
+			Type:     DeviceTypeEmulator,
+			Serial:   "emulator-5554",
+			Cleanup:  &CleanupConfig{Mode: string(CleanupTrim)},
+		}},
+	}
+	err := cfg.applyDefaultsAndValidate()
+	if err == nil || !strings.Contains(err.Error(), "trim is only supported for iOS simulators") {
+		t.Fatalf("expected trim-only-for-iOS-simulators error, got %v", err)
+	}
+}
+
 func TestConfigRejectsUnsafeIOSBootLimits(t *testing.T) {
 	zero := 0
 	for _, test := range []struct {

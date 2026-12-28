@@ -286,6 +286,9 @@ func (b iosBackend) cleanup(ctx context.Context, cfg Config, device DeviceConfig
 	cleanupCtx, cancel := context.WithTimeout(ctx, deviceBootTimeout(cfg, device))
 	defer cancel()
 	fmt.Fprintf(stderr, "roboranch: cleaning up %s (%s)\n", device.ID, device.Serial)
+	if mode == CleanupTrim {
+		return b.trim(cleanupCtx, device, stderr)
+	}
 	if err := b.shutdownSimulator(cleanupCtx, device); err != nil {
 		return err
 	}
@@ -301,6 +304,51 @@ func (b iosBackend) cleanup(ctx context.Context, cfg Config, device DeviceConfig
 	}
 	fmt.Fprintf(stderr, "roboranch: cleanup done for %s\n", device.ID)
 	return nil
+}
+
+// simulatorTrimPaths are regenerable OS caches that grow without bound in a
+// long-lived prebooted simulator, relative to the device's data root.
+// coresymbolicationd re-caches symbols on demand — it balloons because every CI
+// build launches fresh binaries and nothing reaps the cache — and the poster
+// extension data store is rebuilt by its own daemon. On a worn pool device these
+// two held ~23 GB between them while the installed apps' sandboxes were ~1.5 GB,
+// so trimming them, not uninstalling apps, is what reclaims the disk.
+var simulatorTrimPaths = []string{
+	"Library/Caches/com.apple.coresymbolicationd",
+	"Library/Application Support/PRBPosterExtensionDataStore",
+}
+
+// trim reclaims disk from a worn simulator without erasing it or shutting it
+// down: it deletes the regenerable OS caches above and leaves the device booted
+// with its installed app intact, so the next lease pays neither a reinstall nor
+// a cold boot. Best effort per path — a device that is already slim is not an
+// error, and failing a release over a cache delete would strand the lease.
+func (b iosBackend) trim(ctx context.Context, device DeviceConfig, stderr io.Writer) error {
+	root, err := simulatorDataRoot(device.Serial)
+	if err != nil {
+		return fmt.Errorf("locate data root for %s: %w", device.ID, err)
+	}
+	for _, rel := range simulatorTrimPaths {
+		if _, err := b.runner.Run(ctx, "rm", "-rf", filepath.Join(root, rel)); err != nil {
+			fmt.Fprintf(stderr, "roboranch: trim: %s rm %s failed: %s\n", device.ID, rel, err)
+		}
+	}
+	fmt.Fprintf(stderr, "roboranch: cleanup done for %s (trim)\n", device.ID)
+	return nil
+}
+
+// simulatorDataRoot is the on-disk data directory of a simulator, the parent of
+// the per-device Library that trim prunes. CoreSimulator fixes this layout under
+// the user's home, keyed by UDID.
+func simulatorDataRoot(serial string) (string, error) {
+	if serial == "" {
+		return "", fmt.Errorf("simulator serial is empty")
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, "Library", "Developer", "CoreSimulator", "Devices", serial, "data"), nil
 }
 
 func (b iosBackend) shutdownSimulator(ctx context.Context, device DeviceConfig) error {

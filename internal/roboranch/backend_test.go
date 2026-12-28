@@ -104,6 +104,64 @@ func TestIOSSimulatorShutdownCleanupDoesNotEraseOrReboot(t *testing.T) {
 	}
 }
 
+func TestIOSSimulatorTrimCleanupDeletesCachesAndStaysBooted(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	var calls []string
+	backend := iosBackend{runner: runnerFunc(func(_ context.Context, name string, args ...string) (string, error) {
+		calls = append(calls, name+" "+strings.Join(args, " "))
+		return "", nil
+	})}
+	device := DeviceConfig{
+		ID:       "sim",
+		Platform: PlatformIOS,
+		Type:     DeviceTypeSimulator,
+		Serial:   "SIM-1",
+		Cleanup:  &CleanupConfig{Mode: string(CleanupTrim)},
+	}
+	if err := backend.cleanup(context.Background(), Config{}, device, ioDiscard{}); err != nil {
+		t.Fatal(err)
+	}
+	root := home + "/Library/Developer/CoreSimulator/Devices/SIM-1/data"
+	want := []string{
+		"rm -rf " + root + "/Library/Caches/com.apple.coresymbolicationd",
+		"rm -rf " + root + "/Library/Application Support/PRBPosterExtensionDataStore",
+	}
+	if strings.Join(calls, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("trim must delete the caches and nothing else; calls:\n%s", strings.Join(calls, "\n"))
+	}
+	for _, call := range calls {
+		if strings.Contains(call, "simctl erase") || strings.Contains(call, "simctl shutdown") || strings.Contains(call, "bootstatus") {
+			t.Fatalf("trim must not erase, shut down or reboot; calls:\n%s", strings.Join(calls, "\n"))
+		}
+	}
+}
+
+func TestIOSSimulatorTrimBestEffortPerPath(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	var calls []string
+	backend := iosBackend{runner: runnerFunc(func(_ context.Context, name string, args ...string) (string, error) {
+		calls = append(calls, name+" "+strings.Join(args, " "))
+		if strings.Contains(strings.Join(args, " "), "coresymbolicationd") {
+			return "", errors.New("rm: operation not permitted")
+		}
+		return "", nil
+	})}
+	device := DeviceConfig{
+		ID:       "sim",
+		Platform: PlatformIOS,
+		Type:     DeviceTypeSimulator,
+		Serial:   "SIM-1",
+		Cleanup:  &CleanupConfig{Mode: string(CleanupTrim)},
+	}
+	if err := backend.cleanup(context.Background(), Config{}, device, ioDiscard{}); err != nil {
+		t.Fatalf("trim must swallow a per-path failure, got: %v", err)
+	}
+	if len(calls) != 2 {
+		t.Fatalf("a failed delete must not stop the rest; calls:\n%s", strings.Join(calls, "\n"))
+	}
+}
+
 func TestIOSSimulatorShutdownCleanupAcceptsAlreadyShutdown(t *testing.T) {
 	listing, err := json.Marshal(simctlDeviceList{Devices: map[string][]simctlDevice{
 		"com.apple.CoreSimulator.SimRuntime.iOS-26-4": {{UDID: "SIM-1", State: "Shutdown", IsAvailable: true}},
