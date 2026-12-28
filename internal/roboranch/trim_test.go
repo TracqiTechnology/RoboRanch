@@ -152,10 +152,10 @@ func TestThePosterStoreGoesWhileTheSimulatorIsDown(t *testing.T) {
 			t.Run(path+"/"+test.name, func(t *testing.T) {
 				f := newTrimFixture(t, test.mode, 1)
 				f.state = test.state
-				atBoot := false
+				booted, atBoot := false, false
 				f.onCall = func(call string) {
 					if strings.Contains(call, "bootstatus") {
-						atBoot = present(f.posters)
+						booted, atBoot = true, present(f.posters)
 					}
 				}
 
@@ -163,6 +163,9 @@ func TestThePosterStoreGoesWhileTheSimulatorIsDown(t *testing.T) {
 					t.Fatal(err)
 				}
 
+				if !booted {
+					t.Fatal("the simulator was never booted")
+				}
 				if atBoot != test.stays {
 					t.Errorf("poster store present at boot = %v, want %v", atBoot, test.stays)
 				}
