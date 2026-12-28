@@ -791,15 +791,16 @@ func (a *App) release(
 // maintainAfterRelease keeps a simulator from wearing out across a long battery
 // (tracqi-ios#1154).
 //
-// Any cleanup mode other than `none` already refreshes the device — a reset
-// erases and boots it, a shutdown leaves the next checkout to boot it — so
-// those only forget their count. `none` is the prepare-once pools, where a
-// reset would wipe the installed app and nothing refreshes anything; they are
-// rebooted every `cleanup.recycleAfter` leases instead. A failed recycle is
-// reported and not fatal: the lease still releases, and the next release tries
-// again.
+// A reset erases and boots the device and a shutdown leaves the next checkout to
+// boot it, so those only forget their count. `none` and `trim` are the
+// prepare-once pools, where a reset would wipe the installed app and nothing
+// refreshes anything; they are rebooted every `cleanup.recycleAfter` leases
+// instead. A failed recycle is reported and not fatal: the lease still releases,
+// and the next release tries again.
 func (a *App) maintainAfterRelease(ctx context.Context, rt *runtimeState, device DeviceConfig) {
-	if device.cleanupMode() != CleanupNone || (rt.config.Limits.IOSSimulators.PrebootedOnly && device.Type == DeviceTypeSimulator) {
+	mode := device.cleanupMode()
+	refreshed := mode != CleanupNone && mode != CleanupTrim
+	if refreshed || (rt.config.Limits.IOSSimulators.PrebootedOnly && device.Type == DeviceTypeSimulator) {
 		rt.store.resetCycles(device.ID)
 		return
 	}

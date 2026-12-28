@@ -153,10 +153,8 @@ func (c *Config) applyDefaultsAndValidate() error {
 					if m := device.cleanupMode(); m != CleanupNone && m != CleanupTrim {
 						return fmt.Errorf("device %q must use cleanup mode none or trim in a prebooted pool", device.ID)
 					}
-				} else if limits.MaxBooted != nil {
-					if m := device.cleanupMode(); m != CleanupShutdown && m != CleanupTrim {
-						return fmt.Errorf("device %q must use cleanup mode shutdown or trim when limits.iosSimulators.maxBooted is configured", device.ID)
-					}
+				} else if limits.MaxBooted != nil && device.cleanupMode() != CleanupShutdown {
+					return fmt.Errorf("device %q must use cleanup mode shutdown when limits.iosSimulators.maxBooted is configured", device.ID)
 				}
 			}
 			if device.SystemdUnit != "" || device.LaunchdLabel != "" || device.AVD != "" || device.Port != 0 || device.Snapshot != "" || len(device.EmulatorFlags) > 0 {

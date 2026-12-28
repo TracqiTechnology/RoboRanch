@@ -98,6 +98,24 @@ func TestConfigAcceptsTrimCleanupInPrebootedPool(t *testing.T) {
 	}
 }
 
+// An on-demand pool with a boot limit needs every release to give its slot back,
+// and trim leaves the simulator booted.
+func TestConfigRejectsTrimCleanupInAnOnDemandPoolWithABootLimit(t *testing.T) {
+	maxBooted := 1
+	cfg := Config{
+		Version: 1,
+		Limits:  LimitsConfig{IOSSimulators: IOSSimulatorLimits{MaxBooted: &maxBooted}},
+		Devices: []DeviceConfig{{
+			ID: "sim-1", Platform: PlatformIOS, Type: DeviceTypeSimulator, Serial: "SIM-UDID",
+			Cleanup: &CleanupConfig{Mode: string(CleanupTrim)},
+		}},
+	}
+	err := cfg.applyDefaultsAndValidate()
+	if err == nil || !strings.Contains(err.Error(), "must use cleanup mode shutdown") {
+		t.Fatalf("expected the boot limit to require shutdown, got %v", err)
+	}
+}
+
 func TestConfigRejectsTrimCleanupForNonSimulator(t *testing.T) {
 	cfg := Config{
 		Version: 1,

@@ -129,11 +129,9 @@ const (
 	CleanupNone     CleanupMode = "none"
 	CleanupReset    CleanupMode = "reset"
 	CleanupShutdown CleanupMode = "shutdown"
-	// CleanupTrim reclaims disk from a worn simulator by deleting known
-	// regenerable OS caches, leaving the device booted and its installed app
-	// intact. It suits a prebooted pool: unlike reset it needs no erase or cold
-	// boot, and unlike none it stops symbolication and poster caches from
-	// growing without bound across leases.
+	// CleanupTrim leaves a simulator booted with its apps, like none, and deletes
+	// the system caches that would otherwise grow without bound: the symbol cache
+	// on release once it is large, the poster store before a boot.
 	CleanupTrim CleanupMode = "trim"
 )
 
